@@ -1,0 +1,96 @@
+{{- /*
+  search-data-by-version.html — the search index, split by version tree.
+
+  Replaces Hextra's single assets/json/search-data.json (v0.12.3), which put
+  every version tree of a site in one file. The search bundle
+  (assets/js/flexsearch.js) publishes one JSON file per key of the map this
+  partial returns, and the browser downloads only the trees it can list.
+
+  WHY. On the docs hub the agentgateway index was one 18 MB file holding six
+  version trees. Every reader who searched parsed all 18 MB, though a page in
+  `latest` can list at most three of those trees, and the first results took
+  about 3.5 s after focusing the box on a fast laptop.
+
+  Context: any page (only `.Site` is read).
+
+  Returns: dict of version key -> dict of route -> {title, crumb, data}.
+    - The key is the route's version URL segment, found the same way as
+      getVersionFromURL in flexsearch.js: the first segment that is `main`,
+      `latest`, `next`, or starts with `N.N`. Routes with no such segment go
+      under "_".
+    - `title` and `data` are exactly what Hextra's search-data.json held.
+    - `crumb` is the breadcrumb the bundle used to build in the browser by
+      looking up each parent route in the whole index. Once the index is split,
+      a parent can live in another file (on the hub, /agentgateway/kubernetes/
+      is unversioned while its children are in `latest`), so it is built here,
+      against the whole index, with the same rules as the old browser code,
+      including its trailing " > " when the page's own route has no entry.
+
+  Keep the page selection and the glossary entry in sync with Hextra's
+  assets/json/search-data.json on module bumps.
+*/ -}}
+{{- $indexType := site.Params.search.flexsearch.index | default "content" -}}
+{{- if not (in (slice "content" "summary" "heading" "title") $indexType) -}}
+  {{- errorf "unknown flexsearch index type: %s" $indexType -}}
+{{- end -}}
+
+{{- $pages := where site.Pages "Kind" "in" (slice "page" "section") -}}
+{{- $pages = where $pages "Params.excludeSearch" "!=" true -}}
+{{- $pages = where $pages "Content" "!=" "" -}}
+
+{{- /* Scratch maps instead of `merge`: merge copies the whole map on every
+       call, which is quadratic in the page count. */ -}}
+{{- $all := newScratch -}}
+{{- range $pages -}}
+  {{- /* Not `.LinkTitle | default .File.BaseFileName` as in Hextra: `default`
+         evaluates both arguments, and `.File` is nil on generated pages. */ -}}
+  {{- $title := .LinkTitle -}}
+  {{- if and (not $title) .File -}}{{- $title = .File.BaseFileName -}}{{- end -}}
+  {{- $all.SetInMap "routes" .RelPermalink (dict
+      "title" $title
+      "data" (partial "utils/fragments" (dict "context" . "type" $indexType))) -}}
+{{- end -}}
+
+{{- /* Glossary, as in Hextra's search-data.json. */ -}}
+{{- $glossaryEntries := dict -}}
+{{- $siteData := partial "utils/hugo-compat/site-data.html" site.Home -}}
+{{- with (index $siteData site.Language.Lang "termbase") -}}
+  {{- range . -}}
+    {{- $entry := cond (.abbr) (printf "%s %s %s" .abbr .term .definition) (printf "%s %s" .term .definition) -}}
+    {{- $glossaryEntries = $glossaryEntries | merge (dict .term $entry) -}}
+  {{- end -}}
+{{- end -}}
+{{- $all.SetInMap "routes" (relLangURL "glossary") (dict "title" "Glossary" "data" $glossaryEntries) -}}
+
+{{- $routes := $all.Get "routes" | default dict -}}
+{{- $out := newScratch -}}
+{{- range $route, $entry := $routes -}}
+  {{- $parts := slice -}}
+  {{- range split $route "/" -}}
+    {{- if and (ne . "") (not (hasPrefix . "#")) -}}{{- $parts = $parts | append . -}}{{- end -}}
+  {{- end -}}
+
+  {{- $version := "" -}}
+  {{- range $parts -}}
+    {{- if and (eq $version "") (or (findRE `^\d+\.\d+` . 1) (in (slice "main" "latest" "next") .)) -}}
+      {{- $version = . -}}
+    {{- end -}}
+  {{- end -}}
+
+  {{- $crumb := "" -}}
+  {{- $url := "/" -}}
+  {{- $last := sub (len $parts) 1 -}}
+  {{- range $i, $part := $parts -}}
+    {{- $url = printf "%s%s/" $url $part -}}
+    {{- with index $routes $url -}}
+      {{- $title := .title -}}
+      {{- if eq $title "_index" -}}{{- $title = replace $part "-" " " -}}{{- end -}}
+      {{- $crumb = printf "%s%s" $crumb $title -}}
+      {{- if lt $i $last -}}{{- $crumb = printf "%s > " $crumb -}}{{- end -}}
+    {{- end -}}
+  {{- end -}}
+
+  {{- $out.SetInMap (cond (eq $version "") "_" $version) $route (merge $entry (dict "crumb" $crumb)) -}}
+{{- end -}}
+
+{{- return $out.Values -}}
