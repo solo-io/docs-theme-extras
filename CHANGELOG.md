@@ -26,7 +26,6 @@ deliberately, one PR at a time. Never use floating refs in production hugo confi
 
 ## [0.6.1] — 2026-12-01
 
-Rendered output changes for every consumer: section RSS feeds are slimmer and dated, and the search index is published as one file per version tree instead of one `search-data.json`. The entries below call those Minor changes by the rules above. The release is tagged 0.6.1 anyway, to continue the `v0.6.1-beta.*` series the docs hub and agentgateway previews already tested.
 
 ### Add — slim RSS template with real dates (`layouts/list.rss.xml`, `layouts/_partials/utils/rss-latest-versions.html`)
 
