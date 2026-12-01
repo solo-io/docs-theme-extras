@@ -22,3 +22,6 @@ testTypeLive: 実際のサービス
 testTypeLiveDescription: 実際の外部エンドポイントにリクエストを送信しました。
 testTypeCredentialed: 実際のプロバイダーアカウント
 testTypeCredentialedDescription: テスト用アカウントを使用して、実際のプロバイダーに対して手順を実行しました。
+
+# Search panel (assets/js/flexsearch.js).
+searchLoading: 検索を読み込んでいます…

@@ -11,13 +11,20 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 });
 
-// Render the search data as JSON.
-// {{ $searchDataFile := printf "%s.search-data.json" .Language.Lang }}
-// {{ $searchData := resources.Get "json/search-data.json" | resources.ExecuteAsTemplate $searchDataFile . }}
-// {{ if hugo.IsProduction }}
-//   {{ $searchData = $searchData | minify | fingerprint }}
+// Render the search data as JSON, one file per version tree (see
+// utils/search-data-by-version.html). Unversioned routes go in
+// `<lang>.search-data.unversioned.json` under the key "_".
+// {{ $searchDataURLs := dict }}
+// {{ range $key, $entries := partial "utils/search-data-by-version.html" . }}
+//   {{ $name := printf "%s.search-data.%s.json" site.Language.Lang (cond (eq $key "_") "unversioned" $key) }}
+//   {{ $file := resources.FromString $name ($entries | jsonify) }}
+//   {{ if hugo.IsProduction }}{{ $file = $file | minify | fingerprint }}{{ end }}
+//   {{ $searchDataURLs = merge $searchDataURLs (dict $key $file.RelPermalink) }}
 // {{ end }}
 // {{ $noResultsFound := (T "noResultsFound") | default "No results found." }}
+// {{ $loadingSearch := (T "searchLoading") | default "Loading search…" }}
+// `default` would turn an explicit `preload = false` back into true.
+// {{ $preload := ne site.Params.search.flexsearch.preload false }}
 
 // Versions visible in the version dropdown, keyed by URL SEGMENT.
 //
@@ -45,7 +52,9 @@ document.addEventListener("DOMContentLoaded", function () {
 // {{ range $verEntries }}{{ $label := .dropdown | default .version }}{{ if ne (trim $label " ") "" }}{{ $visibleVersions = $visibleVersions | append (.linkVersion | default .version) }}{{ end }}{{ end }}
 
 (function () {
-  const searchDataURL = '{{ $searchData.RelPermalink }}';
+  // Version key ("_" for unversioned) -> URL of that tree's search data.
+  const searchDataURLs = JSON.parse('{{ $searchDataURLs | jsonify }}');
+  const loadingText = '{{ $loadingSearch | safeHTML }}';
   const resultsFoundTemplate = '{{ (T "resultsFound") | default "%d results found" }}';
   // Version URL segments whose dropdown label is non-empty/non-whitespace. Used to
   // filter "Other versions" results so hidden versions don't appear. An EMPTY set
@@ -177,6 +186,37 @@ document.addEventListener("DOMContentLoaded", function () {
     resultsElement.classList.add('hx:hidden');
   }
 
+  function setStatus(resultsElement, text) {
+    const wrapper = resultsElement.closest('.hextra-search-wrapper');
+    const statusEl = wrapper ? wrapper.querySelector('.hextra-search-status') : null;
+    if (statusEl) statusEl.textContent = text;
+  }
+
+  // Opens the panel with a loading line. Clears `dataset.query` so the search
+  // that runs once the index is in renders over it.
+  function showLoading() {
+    const { resultsElement } = getActiveSearchElement() || {};
+    if (!resultsElement || resultsElement.querySelector('.hextra-search-loading')) return;
+    delete resultsElement.dataset.query;
+    resultsElement.innerHTML = '';
+    const line = document.createElement('span');
+    line.className = 'hextra-search-loading';
+    line.textContent = loadingText;
+    resultsElement.appendChild(line);
+    resultsElement.dataset.count = 0;
+    resultsElement.classList.remove('hx:hidden');
+    setStatus(resultsElement, loadingText);
+  }
+
+  // Takes the loading line down when no results will replace it.
+  function clearLoading() {
+    const { resultsElement } = getActiveSearchElement() || {};
+    if (!resultsElement || !resultsElement.querySelector('.hextra-search-loading')) return;
+    resultsElement.innerHTML = '';
+    resultsElement.classList.add('hx:hidden');
+    setStatus(resultsElement, '');
+  }
+
   // Handle keyboard events.
   function handleKeyDown(e) {
     const { inputElement } = getActiveSearchElement();
@@ -214,15 +254,20 @@ document.addEventListener("DOMContentLoaded", function () {
 
   const SEARCH_DEBOUNCE_MS = 100;
 
-  // Resolves once the index is fully built. Shared so that every caller (focus,
-  // and any keyup that fires while the index is still loading) waits on the same
-  // build instead of searching a half-filled index. A failed build (a network
-  // error or a bad search-data.json) clears the cache, so the next keystroke
-  // retries instead of awaiting the same rejected promise forever.
+  // Resolves once the trees a reader needs FIRST are indexed: the current
+  // version on a versioned page, every tree on an unversioned one. Shared so
+  // that every caller (preload, focus, and any keyup that fires while the index
+  // is still loading) waits on the same build instead of searching a
+  // half-filled index. A failed build (a network error or a bad search-data
+  // file) clears the cache, so the next keystroke retries instead of awaiting
+  // the same rejected promise forever.
   let indexReady = null;
+  let indexBuilt = false;
   function ensureIndex() {
     if (!indexReady) {
-      indexReady = preloadIndex().catch((err) => {
+      indexReady = preloadIndex().then(() => {
+        indexBuilt = true;
+      }, (err) => {
         indexReady = null;
         throw err;
       });
@@ -235,6 +280,30 @@ document.addEventListener("DOMContentLoaded", function () {
     e.target.removeEventListener('focus', init);
     ensureIndex().catch((err) => console.error('Search index failed to load:', err));
   }
+
+  // Build the index once the page is idle, so it is usually ready by the time
+  // a reader clicks into the box. On the docs hub the agentgateway index took
+  // about 3.5 s from focus to first results when it waited for focus, which
+  // read as search being broken. Skipped when the reader asked the browser to
+  // save data; focus still loads it then.
+  // {{ if $preload }}
+  (function schedulePreload() {
+    if (navigator.connection && navigator.connection.saveData) return;
+    const start = () => ensureIndex().catch((err) => console.error('Search index failed to load:', err));
+    const whenIdle = () => {
+      if ('requestIdleCallback' in window) {
+        requestIdleCallback(start, { timeout: 3000 });
+      } else {
+        setTimeout(start, 1000);
+      }
+    };
+    if (document.readyState === 'complete') {
+      whenIdle();
+    } else {
+      window.addEventListener('load', whenIdle, { once: true });
+    }
+  })();
+  // {{ end }}
 
   /**
    * Extracts the version segment from a path string.
@@ -303,56 +372,81 @@ document.addEventListener("DOMContentLoaded", function () {
       }
     });
 
-    const resp = await fetch(searchDataURL);
-    if (!resp.ok) throw new Error(`${searchDataURL}: HTTP ${resp.status}`);
-    const data = await resp.json();
-
-    // Skip pages that search() could never list from this page (see
-    // isListable). On a site that keeps many version trees in one
-    // search-data.json this is most of the payload: agentgateway.dev ships 2,805
-    // pages across 10 trees (18.5 MB), and indexing all of it blocked the main
-    // thread for 3+ seconds on first focus, which read as the site freezing while
-    // the user typed. On an unversioned page nothing is skipped.
+    // Download only the trees search() could list from this page (see
+    // isListable), one file per tree. On the docs hub, agentgateway's six
+    // trees came to 18 MB in one file, while a `latest` page can list three of
+    // them. The current tree loads first and search is usable as soon as it is
+    // in. The other listable trees load after it, in the background, and show
+    // up under "Other versions" when they land. On an unversioned page every
+    // tree is listable and all of them load before search is ready.
     const currentVersion = getVersionFromURL(window.location.pathname);
+    const keyOf = (v) => v || '_';
+    const listable = Object.keys(searchDataURLs)
+      .filter((key) => isListable(key === '_' ? '' : key, currentVersion));
+    const first = currentVersion
+      ? listable.filter((key) => key === keyOf(currentVersion))
+      : listable;
+    // In dropdown order, so the versions a reader is most likely to want
+    // arrive first on a slow link.
+    const dropdownOrder = [...visibleVersions];
+    const rank = (key) => {
+      const i = dropdownOrder.indexOf(key);
+      return i === -1 ? dropdownOrder.length : i;
+    };
+    const later = listable.filter((key) => !first.includes(key)).sort((a, b) => rank(a) - rank(b));
 
-    // Hand the main thread back between chunks so typing, scrolling, and the
-    // caret stay responsive while a large index builds.
-    const yieldToMain = () => new Promise(resolve => setTimeout(resolve, 0));
+    for (const data of await Promise.all(first.map(fetchTree))) {
+      await addTree(data);
+    }
+
+    if (later.length) {
+      loadLaterTrees(later).catch((err) => console.error('Search index for other versions failed to load:', err));
+    }
+  }
+
+  async function fetchTree(key) {
+    const url = searchDataURLs[key];
+    const resp = await fetch(url);
+    if (!resp.ok) throw new Error(`${url}: HTTP ${resp.status}`);
+    return resp.json();
+  }
+
+  // Loaded one at a time, in the order given, re-rendering open results after
+  // each so "Other versions" fills in without another keystroke.
+  async function loadLaterTrees(keys) {
+    for (const key of keys) {
+      await addTree(await fetchTree(key));
+      refreshOpenResults();
+    }
+  }
+
+  function refreshOpenResults() {
+    const active = getActiveSearchElement();
+    if (!active) return;
+    const { inputElement, resultsElement } = active;
+    if (!inputElement || !resultsElement || !inputElement.value) return;
+    if (document.activeElement !== inputElement || resultsElement.classList.contains('hx:hidden')) return;
+    delete resultsElement.dataset.query;
+    search({ target: inputElement });
+  }
+
+  // Hand the main thread back between chunks so typing, scrolling, and the
+  // caret stay responsive while a large index builds.
+  const yieldToMain = () => new Promise(resolve => setTimeout(resolve, 0));
+  let pageId = 0;
+
+  async function addTree(data) {
     let sliceStart = performance.now();
-
-    let pageId = 0;
     for (const route in data) {
-      if (!isListable(getVersionFromURL(route), currentVersion)) continue;
       if (performance.now() - sliceStart > 40) {
         await yieldToMain();
         sliceStart = performance.now();
       }
       let pageContent = '';
       ++pageId;
-      const urlParts = route.split('/').filter(x => x != "" && !x.startsWith('#'));
-
-      let crumb = '';
-      let searchUrl = '/';
-      for (let i = 0; i < urlParts.length; i++) {
-        const urlPart = urlParts[i];
-        searchUrl += urlPart + '/'
-
-        const crumbData = data[searchUrl];
-        if (!crumbData) {
-          console.debug('Excluded page', searchUrl, '- will not be included for search result breadcrumb for', route);
-          continue;
-        }
-
-        let title = data[searchUrl].title;
-        if (title == "_index") {
-          title = urlPart.split("-").map(x => x).join(" ");
-        }
-        crumb += title;
-
-        if (i < urlParts.length - 1) {
-          crumb += ' > ';
-        }
-      }
+      // Built at build time against the whole index, since a parent route can
+      // sit in another tree's file (utils/search-data-by-version.html).
+      const crumb = data[route].crumb || '';
 
       for (const heading in data[route].data) {
         const [hash, text] = heading.split('#');
@@ -415,6 +509,10 @@ document.addEventListener("DOMContentLoaded", function () {
     await new Promise(resolve => setTimeout(resolve, SEARCH_DEBOUNCE_MS));
     if (input.value !== query) return;
 
+    // While the index builds, say so. An empty panel with no feedback read as
+    // search being broken on large sites.
+    if (!indexBuilt) showLoading();
+
     // A keyup that lands while the index is still loading used to search the
     // empty index, render "No results found", and never re-run. Wait for the
     // build instead.
@@ -424,12 +522,17 @@ document.addEventListener("DOMContentLoaded", function () {
       // Render nothing rather than "No results found", which would blame the
       // query. The next keyup retries the load.
       console.error('Search index failed to load:', err);
+      clearLoading();
       return;
     }
     // Re-check after the wait. The user may have typed on, or left the box
     // (clicking outside hides the results), and opening the panel now would
     // pop it up over whatever they moved on to.
-    if (input.value !== query || document.activeElement !== input) return;
+    if (input.value !== query) return;
+    if (document.activeElement !== input) {
+      clearLoading();
+      return;
+    }
 
     const { resultsElement } = getActiveSearchElement();
     // Keys that don't change the value (arrows, Shift) also fire keyup. If this
