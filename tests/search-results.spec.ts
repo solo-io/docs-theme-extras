@@ -21,11 +21,20 @@ import { target } from "./helpers/target";
 //      BEFORE it preferred the current version, so other versions' copies and
 //      blog posts filled the cap.
 //
+// LATER, ON THE DOCS HUB. agentgateway's six trees still came to 18 MB in one
+// file, and the first results took about 3.5 s after focusing the box, which
+// read as search being broken. So the index is now one file per version tree
+// (utils/search-data-by-version.html), the current tree loads first and the
+// other listable trees load behind it, the index builds when the page goes idle
+// rather than on focus, and the panel says "Loading search…" while it builds.
+//
 // The fixture is too small to show 2 or 3 on its own, and its `v1`/`v2` trees read
 // as unversioned (`getVersionFromURL` only recognizes `main`, `latest`, `next`,
-// and `N.N`-style segments). So the "large index" tests pad the real
-// search-data.json in flight with probe pages, and run from the `main` tree,
-// which IS recognized and is in the dropdown.
+// and `N.N`-style segments). So the "large index" tests pad the real search
+// data in flight with probe pages, and run from the `main` tree, which IS
+// recognized and is in the dropdown. A probe goes in the file of its own
+// version tree, and a probe in a tree the fixture doesn't have gets a fake file
+// added to the bundle's map of files.
 //
 // Main-thread cost isn't asserted: it depends on the machine. Measured against
 // the production agentgateway.dev bundle with the CPU throttled 4x, the longest
@@ -105,16 +114,24 @@ test.describe("search results", () => {
       // The load promise is cached so every caller shares one build. Caching a
       // REJECTED promise would leave search dead for the rest of the page view,
       // with every keyup awaiting the same failure.
-      let requests = 0;
+      const requests = new Map<string, number>();
+      let failedUrl = "";
       await page.route(SEARCH_DATA, async (route) => {
-        if (++requests === 1) return route.fulfill({ status: 503, body: "unavailable" });
+        const url = route.request().url();
+        requests.set(url, (requests.get(url) ?? 0) + 1);
+        if (!failedUrl) {
+          failedUrl = url;
+          return route.fulfill({ status: 503, body: "unavailable" });
+        }
         await route.continue();
       });
+      // Listen before loading the page: the idle-time preload can be the load
+      // that fails, before anything is typed.
+      const failed = page.waitForEvent("console", (m) => m.text().includes("Search index failed to load"));
       await page.goto(PAGE);
       // Wait for the failure to land before the next keystroke. A keyup that
       // fires while the failing load is still in flight awaits that same load,
       // and would leave the test with nothing to retry it.
-      const failed = page.waitForEvent("console", (m) => m.text().includes("Search index failed to load"));
       const input = await typeQuery(page, "everythin");
       await failed;
       await input.press("g");
@@ -122,9 +139,38 @@ test.describe("search results", () => {
       const results = page.locator(".hextra-search-results:visible");
       await expect(
         results.locator('a[href*="/v2/everything/"]').first(),
-        "search stayed dead after one failed load of search-data.json",
+        "search stayed dead after one failed load of the search data",
       ).toBeVisible({ timeout: 10_000 });
-      expect(requests, "search-data.json was not fetched again").toBe(2);
+      expect(requests.get(failedUrl), "the file that failed was not fetched again").toBe(2);
+    });
+
+    test("the panel says the index is loading instead of staying empty", async ({ page }) => {
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await page.route(SEARCH_DATA, async (route) => {
+        await held;
+        await route.continue();
+      });
+      await page.goto(PAGE);
+      await typeQuery(page, "everything");
+
+      const results = page.locator(".hextra-search-results:visible");
+      await expect(
+        results.locator(".hextra-search-loading"),
+        "nothing told the reader the index was still loading",
+      ).toBeVisible({ timeout: 5_000 });
+
+      release();
+      await expect(results.locator('a[href*="/v2/everything/"]').first()).toBeVisible({ timeout: 10_000 });
+      await expect(results.locator(".hextra-search-loading")).toHaveCount(0);
+    });
+
+    test("the index loads when the page is idle, before the box is focused", async ({ page }) => {
+      const loaded = page.waitForRequest(SEARCH_DATA, { timeout: 10_000 });
+      await page.goto(PAGE);
+      await loaded;
+      // Nothing was focused or typed, so only the preload could have asked.
+      await expect(page.locator(".hextra-search-input:focus")).toHaveCount(0);
     });
   });
 
@@ -142,34 +188,77 @@ test.describe("search results", () => {
       ),
     });
 
-    // Serve the real search-data.json with `before` entries ahead of it (so
-    // they hold the lowest page ids and win every tie) and `after` entries
-    // behind it.
-    async function padSearchData(page: Page, before: Record<string, Entry>, after: Record<string, Entry>) {
-      await page.route(SEARCH_DATA, async (route) => {
-        const real = await (await route.fetch()).json();
-        await route.fulfill({ json: { ...before, ...real, ...after } });
-      });
+    const BUNDLE = /\/en\.search\.min\.[^/]*\.js$/;
+
+    // The same rule as getVersionFromURL in flexsearch.js, keyed as the
+    // bundle's file map keys it ("_" for unversioned).
+    function treeOf(route: string): string {
+      const seg = route.split("/").find((p) => /^\d+\.\d+/.test(p) || /^(main|latest|next)$/.test(p));
+      return seg ?? "_";
     }
 
-    // Adds `version` to the bundle's visibleVersions, as if the dropdown listed
-    // it. The fixture's other dropdown versions (`v1`, `v3`, ...) aren't
-    // recognized by getVersionFromURL, so without this there is no second
-    // VISIBLE version to rank against. The page pins the bundle with an
-    // `integrity` hash, which is stripped so the edited bundle still loads.
-    async function addVisibleVersion(page: Page, version: string) {
-      await page.route(/\/en\.search\.min\.[^/]*\.js$/, async (route) => {
-        const js = await (await route.fetch()).text();
-        const edited = js.replace("JSON.parse('[", `JSON.parse('[${JSON.stringify(version)},`);
-        expect(edited, "the bundle's visibleVersions literal moved; update this helper").not.toBe(js);
-        await route.fulfill({ body: edited, contentType: "application/javascript" });
+    // The tree key a search-data file holds, from its name
+    // (`en.search-data.<key>[.min.<hash>].json`).
+    function treeOfFile(url: string): string {
+      const key = new URL(url).pathname.match(/search-data\.(.+?)(?:\.min\.[0-9a-f]+)?\.json$/)?.[1] ?? "";
+      return key === "unversioned" ? "_" : key;
+    }
+
+    // Pads the search data with probe pages, each in the file of its own tree
+    // (`before` entries ahead of the real ones, so they hold the lowest page ids
+    // and win every tie). A tree the fixture has no file for gets a fake file,
+    // added to the bundle's map. `visible` adds versions to the bundle's
+    // visibleVersions, as if the dropdown listed them: the fixture's other
+    // dropdown versions (`v1`, `v3`, ...) aren't recognized by getVersionFromURL,
+    // so without this there is no second VISIBLE version to rank against. The
+    // page pins the bundle with an `integrity` hash, which is stripped so the
+    // edited bundle still loads. Returns the tree keys whose files were fetched.
+    async function patchSearch(
+      page: Page,
+      pagePath: string,
+      opts: { before?: Record<string, Entry>; after?: Record<string, Entry>; visible?: string[] },
+    ): Promise<Set<string>> {
+      const byTree = (entries: Record<string, Entry> = {}) => {
+        const out: Record<string, Record<string, Entry>> = {};
+        for (const [route, entry] of Object.entries(entries)) (out[treeOf(route)] ??= {})[route] = entry;
+        return out;
+      };
+      const before = byTree(opts.before);
+      const after = byTree(opts.after);
+      const fetched = new Set<string>();
+
+      await page.route(SEARCH_DATA, async (route) => {
+        const tree = treeOfFile(route.request().url());
+        fetched.add(tree);
+        const real = route.request().url().includes("/__probe/") ? {} : await (await route.fetch()).json();
+        await route.fulfill({ json: { ...before[tree], ...real, ...after[tree] } });
       });
-      await page.route((url) => url.pathname === MAIN_PAGE, async (route) => {
+
+      await page.route(BUNDLE, async (route) => {
+        let js = await (await route.fetch()).text();
+        const mapMatch = js.match(/JSON\.parse\('(\{[^']*search-data[^']*\})'\)/);
+        expect(mapMatch, "the bundle's search-data map literal moved; update this helper").toBeTruthy();
+        const map = JSON.parse(mapMatch![1]);
+        for (const tree of new Set([...Object.keys(before), ...Object.keys(after)])) {
+          map[tree] ??= `/test/__probe/en.search-data.${tree === "_" ? "unversioned" : tree}.json`;
+        }
+        js = js.replace(mapMatch![0], `JSON.parse('${JSON.stringify(map)}')`);
+        for (const v of opts.visible ?? []) {
+          const edited = js.replace("JSON.parse('[", `JSON.parse('[${JSON.stringify(v)},`);
+          expect(edited, "the bundle's visibleVersions literal moved; update this helper").not.toBe(js);
+          js = edited;
+        }
+        await route.fulfill({ body: js, contentType: "application/javascript" });
+      });
+
+      await page.route((url) => url.pathname === pagePath, async (route) => {
         const html = await (await route.fetch()).text();
         const edited = html.replace(/(<script[^>]*en\.search\.min[^>]*?)\s+integrity="[^"]*"/, "$1");
         expect(edited, "the search <script> lost its integrity attribute; drop this step").not.toBe(html);
         await route.fulfill({ body: edited, contentType: "text/html" });
       });
+
+      return fetched;
     }
 
     async function indexedVersions(page: Page): Promise<string[]> {
@@ -187,15 +276,21 @@ test.describe("search results", () => {
     test("current-version pages are ranked ahead of other versions before the cap", async ({ page }) => {
       // 60 pages in another VISIBLE version, more than the default
       // maxPageResults of 50, all ahead of the one current-version page.
-      await addVisibleVersion(page, "9.8.x");
       const crowd = Object.fromEntries(
         Array.from({ length: 60 }, (_, i) => [`/test/9.8.x/probe-${i}/`, probePage(`Other ${i}`)]),
       );
-      await padSearchData(page, crowd, { "/test/main/probe-current/": probePage("Current") });
+      await patchSearch(page, MAIN_PAGE, {
+        before: crowd,
+        after: { "/test/main/probe-current/": probePage("Current") },
+        visible: ["9.8.x"],
+      });
       await page.goto(MAIN_PAGE);
       await typeQuery(page, PROBE);
 
       const results = page.locator(".hextra-search-results:visible");
+      // The other tree loads after the current one. Wait for it, so the
+      // ranking is checked with the crowd in the index.
+      await expect(results.locator("summary", { hasText: "Other versions" })).toBeVisible({ timeout: 10_000 });
       await expect(
         results.locator('a[href*="/test/main/probe-current"]').first(),
         "the current-version page was cut: the page search capped at maxPageResults " +
@@ -210,7 +305,7 @@ test.describe("search results", () => {
       const crowd = Object.fromEntries(
         Array.from({ length: 5 }, (_, i) => [`/test/main/probe-crowd-${i}/`, probePage(`Crowd ${i}`, 30)]),
       );
-      await padSearchData(page, crowd, { "/test/main/probe-current/": probePage("Current") });
+      await patchSearch(page, MAIN_PAGE, { before: crowd, after: { "/test/main/probe-current/": probePage("Current") } });
       await page.goto(MAIN_PAGE);
       await typeQuery(page, PROBE);
 
@@ -222,18 +317,21 @@ test.describe("search results", () => {
       ).toBeVisible({ timeout: 10_000 });
     });
 
-    test("a versioned page indexes only what it can list", async ({ page }) => {
-      await padSearchData(page, {}, {
-        "/test/main/probe-current/": probePage("Current"),
-        // Recognized as a version, but not in the dropdown.
-        "/test/9.9.x/probe-hidden/": probePage("Hidden"),
-        // Unversioned, like a blog post.
-        "/blog/probe-unversioned/": probePage("Unversioned"),
+    test("a versioned page downloads and indexes only what it can list", async ({ page }) => {
+      const fetched = await patchSearch(page, MAIN_PAGE, {
+        after: {
+          "/test/main/probe-current/": probePage("Current"),
+          // Recognized as a version, but not in the dropdown.
+          "/test/9.9.x/probe-hidden/": probePage("Hidden"),
+          // Unversioned, like a blog post.
+          "/blog/probe-unversioned/": probePage("Unversioned"),
+        },
       });
       await page.goto(MAIN_PAGE);
       await typeQuery(page, PROBE);
 
       const versions = await indexedVersions(page);
+      expect([...fetched], "a file for a tree this page can't list was downloaded").toEqual(["main"]);
       expect(versions, "the current version's probe is missing from the index").toContain("main");
       expect(versions, "a version outside the dropdown was indexed").not.toContain("9.9.x");
       expect(versions, "an unversioned page was indexed on a versioned page").not.toContain("");
@@ -242,9 +340,11 @@ test.describe("search results", () => {
     test("an unversioned page still indexes and lists every version", async ({ page }) => {
       // search() filters nothing on an unversioned page, so skipping a version
       // there would drop results it used to show.
-      await padSearchData(page, {}, {
-        "/test/main/probe-current/": probePage("Current"),
-        "/test/9.9.x/probe-hidden/": probePage("Hidden"),
+      await patchSearch(page, PAGE, {
+        after: {
+          "/test/main/probe-current/": probePage("Current"),
+          "/test/9.9.x/probe-hidden/": probePage("Hidden"),
+        },
       });
       await page.goto(PAGE);
       await typeQuery(page, PROBE);
@@ -255,6 +355,38 @@ test.describe("search results", () => {
         page.locator(".hextra-search-results:visible").locator('a[href*="/test/9.9.x/probe-hidden"]').first(),
         "a page from a version outside the dropdown vanished from an unversioned page's results",
       ).toBeVisible();
+    });
+
+    test("a versioned page searches its own tree before other trees finish loading", async ({ page }) => {
+      await patchSearch(page, MAIN_PAGE, {
+        after: {
+          "/test/main/probe-current/": probePage("Current"),
+          "/test/9.8.x/probe-other/": probePage("Other"),
+        },
+        visible: ["9.8.x"],
+      });
+      // Hold the other tree's file until the current tree's results are up.
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await page.route("**/__probe/en.search-data.9.8.x.json", async (route) => {
+        await held;
+        await route.fallback();
+      });
+      await page.goto(MAIN_PAGE);
+      await typeQuery(page, PROBE);
+
+      const results = page.locator(".hextra-search-results:visible");
+      await expect(
+        results.locator('a[href*="/test/main/probe-current"]').first(),
+        "search waited for every tree instead of only the current one",
+      ).toBeVisible({ timeout: 10_000 });
+      await expect(results.locator('a[href*="/test/9.8.x/probe-other"]')).toHaveCount(0);
+
+      release();
+      await expect(
+        results.locator("summary", { hasText: "Other versions" }),
+        "the open results did not pick up the other tree when it landed",
+      ).toBeVisible({ timeout: 10_000 });
     });
   });
 });

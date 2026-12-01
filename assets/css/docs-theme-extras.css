@@ -2194,6 +2194,18 @@ i.section-dropdown-icon {
   color: #9ca3af;
 }
 
+/* Search: "Loading search…" line while the index builds. Looks like Hextra's
+   .hextra-search-no-result but is its own class, so code and tests that read
+   "no results" as a finished search don't mistake the loading line for one. */
+.hextra-search-loading {
+  display: block;
+  user-select: none;
+  padding: 2rem;
+  text-align: center;
+  font-size: 0.875rem;
+  color: #9ca3af;
+}
+
 /* Search: "Other versions" collapsible section */
 .hextra-search-other-versions {
   border-top: 1px solid #e5e7eb;
