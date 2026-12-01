@@ -28,3 +28,6 @@ testTypeLive: Live services
 testTypeLiveDescription: Requests went to a real external endpoint.
 testTypeCredentialed: Real provider account
 testTypeCredentialedDescription: The steps ran against the real provider with a test account.
+
+# Search panel (assets/js/flexsearch.js): shown while the search index loads.
+searchLoading: Loading search…
