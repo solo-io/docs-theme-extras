@@ -159,3 +159,5 @@ cascade = [
 # (see layouts/_shortcodes/video.html). A reserved test domain: nothing is fetched at build time.
 [params.videos]
   baseURL = "https://videos.example.test/docs/"
+  # The recordings that host has. A local file here, so the build fetches nothing.
+  index = "video/index.json"

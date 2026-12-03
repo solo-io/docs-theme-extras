@@ -8,7 +8,7 @@ import { target } from "./helpers/target";
 // recording that opens a guide.
 //
 // The fixture's "Videos from the assets directory" section
-// (assets/conrefs/test/everything.md) has five calls, each tagged in `title`:
+// (assets/conrefs/test/everything.md) has eight calls, each tagged in `title`:
 //   MARKER_VIDEO_DEFAULT   src + title only. The poster comes from the .jpg
 //                          beside the file, and `main` ships its own recording
 //                          at video/main/demo.mp4 (the versioned override).
@@ -17,6 +17,10 @@ import { target } from "./helpers/target";
 //                          so the local file wins.
 //   MARKER_VIDEO_HOSTED    a path that is not under assets/, so it resolves
 //                          against params.videos.baseURL (set in the fixture configs).
+//   MARKER_VIDEO_PAIR      an asset with a -dark file beside it: a player per theme.
+//   MARKER_VIDEO_HOSTEDPAIR  a hosted video whose -dark file is in the index.
+//   (no marker)            hosted/not-recorded.mp4, which the host's index does not
+//                          list, so no player renders.
 //   MARKER_VIDEO_URL       a full URL, with an explicit poster from assets/.
 //
 // A src that does not exist renders nothing and logs a build warning. That case
@@ -45,6 +49,11 @@ function videos(html: string): Map<string, Video> {
 }
 
 const published = (url: string) => fs.existsSync(path.join(target.builtRoot, url));
+// The folder on the videos host for each fixture version. v1 sets releaseVersion "1.9.3" in the
+// fixture config, so its folder is the release line. v2 and main have no number behind them,
+// so the slug is the folder.
+const FOLDER: Record<string, string> = { v1: "1.9", v2: "v2", main: "main" };
+
 const pages = TEST_PAGES.filter((p) => /everything\/?$/.test(p.urlPath) && p.version);
 
 test.describe("video shortcode", () => {
@@ -97,10 +106,11 @@ test.describe("video shortcode", () => {
         const v = found().get("MARKER_VIDEO_HOSTED");
         expect(v, "player not rendered").toBeTruthy();
         // The fixture sets params.videos.baseURL with a trailing slash, which must not double.
-        expect(v!.src).toBe("https://videos.example.test/docs/hosted/demo.mp4");
+        // On the host, each docs version has its own folder, named by the release line.
+        expect(v!.src).toBe(`https://videos.example.test/docs/${FOLDER[page.version!]}/hosted/demo.mp4`);
         expect(v!.fallbackHref).toBe(v!.src);
         // Nothing is fetched at build time, so the poster is assumed beside the video.
-        expect(v!.tag).toMatch(/poster="?https:\/\/videos\.example\.test\/docs\/hosted\/demo\.jpg/);
+        expect(v!.tag).toContain(`poster="https://videos.example.test/docs/${FOLDER[page.version!]}/hosted/demo.jpg"`);
         expect(v!.tag).toMatch(/preload="?none/);
       });
 
@@ -111,6 +121,61 @@ test.describe("video shortcode", () => {
         expect(v!.src).toMatch(/video\/noposter\.mp4$/);
         expect(v!.src).not.toContain("videos.example.test");
         expect(published(v!.src), `video not published: ${v!.src}`).toBe(true);
+      });
+
+      test("a dark recording beside the light one gives a player per theme", () => {
+        const html = readFixture(page.filePath);
+        for (const [marker, light, dark] of [
+          ["MARKER_VIDEO_PAIR", /video\/pair\.mp4$/, /video\/pair-dark\.mp4$/],
+          ["MARKER_VIDEO_HOSTEDPAIR", /^https:\/\/videos\.example\.test\/docs\/(v2|main)\/hosted\/themed\.mp4$/, /^https:\/\/videos\.example\.test\/docs\/(v2|main)\/hosted\/themed-dark\.mp4$/],
+        ] as const) {
+          // The index has no v1 folder for the hosted pair: see the old-version test below.
+          if (marker === "MARKER_VIDEO_HOSTEDPAIR" && page.version === "v1") continue;
+          // The light player sits in .toggle-dark (shown in light mode), the dark one in
+          // .toggle-light, the same classes reuse-image uses.
+          const wrapped = [...html.matchAll(/<div class="?(toggle-dark|toggle-light)"?>\s*<figure class="?docs-video"?[^>]*>([\s\S]*?)<\/figure>/g)]
+            .filter((m) => m[2].includes(marker));
+          expect(wrapped.map((m) => m[1]), marker).toEqual(["toggle-dark", "toggle-light"]);
+          const src = (fig: string) => fig.match(/<source[^>]*src="?([^"\s>]+)/)?.[1] ?? "";
+          expect(src(wrapped[0][2]), marker).toMatch(light);
+          expect(src(wrapped[1][2]), marker).toMatch(dark);
+          // Each player has its own poster, and only the first carries the fallback link,
+          // so the Markdown twin gets one link per video.
+          expect(wrapped[1][2]).toMatch(/poster="?[^"\s>]*-dark\.jpg/);
+          expect(wrapped[0][2]).toContain("<a ");
+          expect(wrapped[1][2]).not.toContain("<a ");
+        }
+      });
+
+      test("an old version with no recording of its own shows no player", () => {
+        // The index lists the hosted pair for v2 and main only. v1 must not borrow them: a page
+        // of an old version shows the UI of its own version, or nothing.
+        const html = readFixture(page.filePath);
+        const rendered = html.includes("MARKER_VIDEO_HOSTEDPAIR");
+        expect(rendered).toBe(page.version !== "v1");
+        if (page.version === "v1") {
+          expect(html).toContain("<!-- video \"hosted/themed.mp4\" is not on this site's videos host in \"1.9\" -->");
+        }
+      });
+
+      test("a recording with no dark version has one player and no theme wrapper", () => {
+        const html = readFixture(page.filePath);
+        for (const marker of ["MARKER_VIDEO_DEFAULT", "MARKER_VIDEO_HOSTED", "MARKER_VIDEO_URL"]) {
+          const figures = [...html.matchAll(/(<div class="?toggle-(?:dark|light)"?>\s*)?<figure class="?docs-video"?[^>]*>([\s\S]*?)<\/figure>/g)]
+            // The trailing space keeps MARKER_VIDEO_HOSTED from matching MARKER_VIDEO_HOSTEDPAIR.
+            .filter((m) => m[2].includes(`${marker} `));
+          expect(figures.length, marker).toBe(1);
+          expect(figures[0][1], `${marker} must not be wrapped`).toBeUndefined();
+        }
+      });
+
+      test("a video that the host's index does not list renders no player", () => {
+        // Shared content can name a video that this site has not recorded. The fixture's
+        // index (assets/video/index.json) lists hosted/demo.mp4 only.
+        const html = readFixture(page.filePath);
+        expect(html).not.toMatch(/(?:src|href|poster)="?[^"\s>]*hosted\/not-recorded\./);
+        expect(html).not.toContain("A recording that this site has not made");
+        expect(html).toContain(`<!-- video "hosted/not-recorded.mp4" is not on this site's videos host in "${FOLDER[page.version!]}" -->`);
       });
 
       test("a full URL is used as written, with a poster from assets/", () => {

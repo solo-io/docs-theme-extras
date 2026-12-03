@@ -7,6 +7,7 @@
 
   Parameters:
     - src | string | yes | — | The .mp4 file. A full URL, a path under the site's videos base URL, or a path under assets/. See Notes.
+    - srcDark | string | no | — | The recording for dark mode, in the same forms as src. Defaults to the file beside src whose name ends in -dark, when that file is known to exist.
     - title | string | yes | — | What the video shows. Read by screen readers, and used as the link text where a video cannot play.
     - poster | string | no | — | Still image shown before the video plays, as a full URL or a path under assets/. Defaults to the .jpg beside src.
     - caption | string | no | — | Caption rendered below the video. Supports Markdown.
@@ -36,8 +37,8 @@
        the same as `reuse-image`: a version-specific file at
        `assets/<dir>/<version>/<file>` wins over the shared one.
     3. **A path under the site's videos base URL**, when the site sets
-       `params.videos.baseURL`. The call above then plays
-       `<baseURL>/agentgateway/quickstart-http-ui.mp4`.
+       `params.videos.baseURL`. On a page of version 2026.12.0, the call
+       above plays `<baseURL>/2026.12/agentgateway/quickstart-http-ui.mp4`.
 
     Prefer the third form. Content names only the video, the host is set once
     in the site config, and moving the videos to another host later is a
@@ -46,7 +47,55 @@
     recording locally before it is published. Keep `assets/video/` out of git,
     or a forgotten local file hides the published video.
 
-    A hosted video is not fetched or checked at build time. The poster defaults
+    ### One call in shared content, a different recording on each site
+
+    Content that two sites share, such as upstream steps that an enterprise
+    site reuses, names a video once: `src="quickstart-http-ui.mp4"`. Each site
+    sets its own `params.videos.baseURL`, so the same call plays that site's
+    own recording, and a reader never sees the other product's UI.
+
+    ### Each docs version has its own recordings
+
+    On the host, a video is looked up in a folder for the page's docs version:
+    `<baseURL>/<folder>/<src>`. The folder is the release line, `2026.12` for
+    version 2026.12.0 and `2.3` for a `2.3.x` tree, so a patch release keeps
+    its recordings and a new line starts a new folder. The number comes from
+    the page's version slug when the slug is a number. For a slug such as
+    `latest`, it comes from `releaseVersion` on the slug's `params.versions`
+    entry. A slug with no number behind it, such as `main`, is the folder name
+    as it is, and a page with no version uses `<baseURL>/<src>`.
+
+    There is no shared folder that every version falls back to, on purpose.
+    The current version is recorded again and again, and a page of an old
+    version must keep showing the UI of its own version, or nothing. Nobody has
+    to freeze anything: when `releaseVersion` moves to the next line, pages of
+    the current version look in the new folder, and the frozen tree keeps
+    finding the old one by its own number.
+
+    A site may not have recorded every video that the shared content names,
+    and an old version may have none. Set
+    `params.videos.index` to the list of recordings on the site's host, as a
+    URL or a path under `assets/`, and a video that is not on the list renders
+    no player and leaves an HTML comment in its place. The list is a JSON file,
+    `{"videos": ["2026.12/quickstart-http-ui.mp4"]}`, with paths relative to
+    `baseURL`, version folder included. The docs video recorder publishes one as `index.json`. With no
+    index, or one that cannot be read, every video is taken to be on the host.
+
+    ### Light and dark recordings
+
+    A UI looks different in each theme, so a video can have two recordings.
+    Name the light one in `src`. The dark one is found by name:
+    `quickstart-http-ui.mp4` pairs with `quickstart-http-ui-dark.mp4`, which is
+    how the docs video recorder names them. The pair is used when the dark file
+    exists under `assets/`, or when the site's index lists it. Pass `srcDark`
+    to name a dark recording that does not follow the pattern.
+
+    With a pair, the page has two players and CSS shows the one that matches
+    the reader's theme, the same as `reuse-image` with `srcDark`. Neither
+    downloads its video until the reader presses play. With one recording, the
+    same player shows in both themes.
+
+    A hosted video itself is not fetched or checked at build time. The poster defaults
     to the same URL with a `.jpg` extension, which is the file the docs video
     recorder writes beside every recording.
 
@@ -82,7 +131,7 @@
 */ -}}
 {{- if eq hugo.Environment "translation" -}}
   {{- $attrs := slice -}}
-  {{- range $name := slice "src" "title" "poster" "caption" "width" "loop" -}}
+  {{- range $name := slice "src" "srcDark" "title" "poster" "caption" "width" "loop" -}}
     {{- with $.Get $name }}{{ $attrs = $attrs | append (printf "%s=%q" $name .) }}{{ end -}}
   {{- end -}}
   {{- $reg := .Page.Store.Get "transReg" | default slice -}}
@@ -92,62 +141,159 @@
   {{- printf "<p>%s</p>" $ph | safeHTML -}}
 {{- else -}}
 {{- $src := .Get "src" -}}
+{{- $srcDark := .Get "srcDark" | default "" -}}
 {{- $title := .Get "title" | default "" -}}
 {{- $caption := .Get "caption" | default "" -}}
 {{- $width := .Get "width" | default "100%" -}}
 {{- $loop := eq (.Get "loop") "true" -}}
-{{- $isURL := gt (len (findRE `^https?://` $src)) 0 -}}
+{{- $posterArg := .Get "poster" | default "" -}}
 {{- $base := "" -}}
 {{- with site.Params.videos }}{{ with .baseURL }}{{ $base = strings.TrimSuffix "/" . }}{{ end }}{{ end -}}
-{{- /* $video and $poster end up as plain URLs, whichever way they resolve. */ -}}
-{{- $video := "" -}}
-{{- $poster := "" -}}
-{{- $remote := "" -}}
-{{- $assetSrc := "" -}}
-{{- if $isURL -}}
-  {{- $remote = $src -}}
-{{- else -}}
-  {{- /* An asset at the path as written, then under assets/video/, which is
-       where a local recording lands. $assetSrc keeps the path that matched, so
-       the default poster is looked up beside it. */ -}}
-  {{- range $try := slice $src (path.Join "video" $src) -}}
-    {{- if not $video -}}
-      {{- with partial "utils/resolve-versioned-image.html" (dict "ctx" $ "src" $try) -}}
-        {{- $video = .RelPermalink -}}
-        {{- $assetSrc = $try -}}
+
+{{- /* params.videos.index lists the recordings this site's host has. A video
+     that is not listed renders nothing: shared content can name a video that
+     one site has recorded and another has not. With no index, or one that
+     cannot be read, every video is taken to be there ($haveIndex stays false). */ -}}
+{{- $haveIndex := false -}}
+{{- $names := slice -}}
+{{- with site.Params.videos -}}
+  {{- with .index -}}
+    {{- $index := "" -}}
+    {{- if findRE `^https?://` . -}}
+      {{- /* The key changes every hour, so a cached copy of the list is at
+           most an hour old on a machine that keeps Hugo's resource cache. */ -}}
+      {{- $got := partial "utils/get-remote.html" (dict "url" . "opts" (dict "key" (printf "%s-%s" . (now.Format "2006-01-02T15")))) -}}
+      {{- with $got.Value }}{{ $index = . }}{{ else }}{{ warnidf "extras-video-index-unavailable" "video shortcode: could not read params.videos.index at %s, so every video is taken to be on the host." . }}{{ end -}}
+    {{- else -}}
+      {{- with resources.Get . }}{{ $index = . }}{{ else }}{{ warnidf "extras-video-index-unavailable" "video shortcode: params.videos.index %q is not under assets/, so every video is taken to be on the host." . }}{{ end -}}
+    {{- end -}}
+    {{- with $index -}}
+      {{- $haveIndex = true -}}
+      {{- $names = (. | transform.Unmarshal).videos | default slice -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+
+{{- /* Resolve the light recording and, when there is one, the dark recording.
+     Each ends up as a dict with a plain `url` and `poster`, whichever way it
+     resolved. `auto` marks the dark recording that nobody named: it is looked
+     for beside the light one as <name>-dark.<ext>, and used only when it is
+     known to exist. */ -}}
+{{- $wanted := slice (dict "src" $src "auto" false) -}}
+{{- if $srcDark -}}
+  {{- $wanted = $wanted | append (dict "src" $srcDark "auto" false) -}}
+{{- else if not (findRE `^https?://` $src) -}}
+  {{- $wanted = $wanted | append (dict "src" (replaceRE `(\.[^./]+)$` "-dark$1" $src) "auto" true) -}}
+{{- end -}}
+{{- $players := slice -}}
+{{- $notOnHost := false -}}
+{{- /* The folder on the host for this page's docs version. It is named by the
+     release line, "2026.12" for 2026.12.0 or "2.3" for 2.3.x, so a patch
+     release keeps its recordings and a new line starts a new folder with no
+     step for anybody to remember. The number is the page's version slug when
+     the slug is a number ("2026.11.1", "2.3.x"), else the `releaseVersion` of
+     the slug's params.versions entry ("latest" -> "2026.12.0"). A slug with no
+     number behind it ("main") is the folder name as it is. */ -}}
+{{- $pageVersion := (partial "utils/page-context.html" .).version -}}
+{{- $versionFolder := $pageVersion -}}
+{{- $number := $pageVersion -}}
+{{- if not (findRE `^v?\d+\.\d+` $pageVersion) -}}
+  {{- range site.Params.versions -}}
+    {{- if and (eq (string .version) $pageVersion) .releaseVersion }}{{ $number = string .releaseVersion }}{{ end -}}
+  {{- end -}}
+{{- end -}}
+{{- with findRESubmatch `^v?(\d+)\.(\d+)` $number 1 -}}
+  {{- $versionFolder = printf "%s.%s" (index (index . 0) 1) (index (index . 0) 2) -}}
+{{- end -}}
+{{- range $i, $want := $wanted -}}
+  {{- $url := "" -}}
+  {{- $poster := "" -}}
+  {{- $hosted := false -}}
+  {{- $assetSrc := "" -}}
+  {{- if findRE `^https?://` $want.src -}}
+    {{- $url = $want.src -}}
+    {{- $hosted = true -}}
+  {{- else -}}
+    {{- /* An asset at the path as written, then under assets/video/, which is
+         where a local recording lands. */ -}}
+    {{- range $try := slice $want.src (path.Join "video" $want.src) -}}
+      {{- if not $url -}}
+        {{- with partial "utils/resolve-versioned-image.html" (dict "ctx" $ "src" $try) -}}
+          {{- $url = .RelPermalink -}}
+          {{- $assetSrc = $try -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+    {{- if and (not $url) $base -}}
+      {{- /* On the host, each docs version has its own folder. A page of an
+           old version must not start showing a new recording when the current
+           version is recorded again, so there is no shared folder to fall
+           back to. */ -}}
+      {{- $name := strings.TrimPrefix "/" $want.src -}}
+      {{- with $versionFolder }}{{ $name = printf "%s/%s" . $name }}{{ end -}}
+      {{- $listed := in $names $name -}}
+      {{- /* Without an index nothing says whether a file is on the host. The
+           video that the page names is taken to be there. A dark recording
+           that nobody named is not, or every single-theme video would get a
+           second, broken player. */ -}}
+      {{- if or $listed (and (not $haveIndex) (not $want.auto)) -}}
+        {{- $url = printf "%s/%s" $base $name -}}
+        {{- $hosted = true -}}
+      {{- else if and (eq $i 0) $haveIndex -}}
+        {{- $notOnHost = true -}}
       {{- end -}}
     {{- end -}}
   {{- end -}}
-  {{- if not $video -}}
-    {{- with $base }}{{ $remote = printf "%s/%s" . (strings.TrimPrefix "/" $src) }}{{ end -}}
+  {{- /* Poster: an explicit one wins, for the light player only. Otherwise the
+       .jpg beside the video, which the docs video recorder always writes. For
+       a hosted video that sibling is assumed, because nothing is fetched at
+       build time; for an asset it is used only when the file exists. */ -}}
+  {{- if $url -}}
+    {{- if and (eq $i 0) (findRE `^https?://` $posterArg) -}}
+      {{- $poster = $posterArg -}}
+    {{- else if and (eq $i 0) $posterArg -}}
+      {{- with partial "utils/resolve-versioned-image.html" (dict "ctx" $ "src" $posterArg) }}{{ $poster = .RelPermalink }}{{ end -}}
+    {{- else if $hosted -}}
+      {{- $poster = replaceRE `\.[^./]+$` ".jpg" $url -}}
+    {{- else -}}
+      {{- with partial "utils/resolve-versioned-image.html" (dict "ctx" $ "src" (replaceRE `\.[^./]+$` ".jpg" $assetSrc)) }}{{ $poster = .RelPermalink }}{{ end -}}
+    {{- end -}}
   {{- end -}}
+  {{- $players = $players | append (dict "url" $url "poster" $poster) -}}
 {{- end -}}
-{{- with $remote }}{{ $video = . }}{{ end -}}
-{{- /* Poster: an explicit one wins, as a URL or an asset. Otherwise the .jpg
-     beside the video, which the docs video recorder always writes. For a
-     hosted video that sibling is assumed, because nothing is fetched at build
-     time; for an asset it is used only when the file exists. */ -}}
-{{- $posterArg := .Get "poster" | default "" -}}
-{{- if findRE `^https?://` $posterArg -}}
-  {{- $poster = $posterArg -}}
-{{- else if $posterArg -}}
-  {{- with partial "utils/resolve-versioned-image.html" (dict "ctx" . "src" $posterArg) }}{{ $poster = .RelPermalink }}{{ end -}}
-{{- else if $remote -}}
-  {{- $poster = replaceRE `\.[^./]+$` ".jpg" $remote -}}
-{{- else if $video -}}
-  {{- with partial "utils/resolve-versioned-image.html" (dict "ctx" . "src" (replaceRE `\.[^./]+$` ".jpg" $assetSrc)) }}{{ $poster = .RelPermalink }}{{ end -}}
-{{- end -}}
-{{- if not $video -}}
+{{- $light := index $players 0 -}}
+{{- $dark := dict "url" "" -}}
+{{- if gt (len $players) 1 }}{{ $dark = index $players 1 }}{{ end -}}
+
+{{- if $notOnHost -}}
+  {{- /* Not a warning: this is the expected state while one site has a
+       recording and another does not. The comment makes it findable. */ -}}
+  {{- printf "<!-- video %q is not on this site's videos host%s -->" $src (cond (ne $versionFolder "") (printf " in %q" $versionFolder) "") | safeHTML -}}
+{{- else if not $light.url -}}
   {{- warnf "video shortcode: %q is not a URL, is not under assets/, and the site sets no params.videos.baseURL (page %s)" $src .Page.File.Path -}}
 {{- else -}}
+  {{- /* With a dark recording, the light player goes in .toggle-dark (shown in
+       light mode) and the dark one in .toggle-light, the same classes as
+       reuse-image. With one recording there is no wrapper, so it shows in both
+       modes. Only the first player carries the fallback link, so the Markdown
+       twin gets one link per video, not two. */ -}}
+  {{- $paired := ne $dark.url "" -}}
+  {{- range $i, $player := slice $light $dark -}}
+    {{- if $player.url -}}
+      {{- if $paired }}<div class="{{ cond (eq $i 0) "toggle-dark" "toggle-light" }}">{{ end -}}
 <figure class="docs-video" style="margin: 1.5rem 0; text-align: center;">
-  <video controls muted playsinline{{ if $loop }} loop{{ end }} preload="{{ if $poster }}none{{ else }}metadata{{ end }}"{{ with $poster }} poster="{{ . }}"{{ end }} aria-label="{{ $title }}" style="width: {{ $width | safeCSS }}; max-width: 100%; height: auto; border-radius: 0.5rem; border: 1px solid rgba(128, 128, 128, 0.3);">
-    <source src="{{ $video }}" type="video/mp4">
-    <a href="{{ $video }}">Video: {{ $title }}</a>
+  <video controls muted playsinline{{ if $loop }} loop{{ end }} preload="{{ if $player.poster }}none{{ else }}metadata{{ end }}"{{ with $player.poster }} poster="{{ . }}"{{ end }} aria-label="{{ $title }}" style="width: {{ $width | safeCSS }}; max-width: 100%; height: auto; border-radius: 0.5rem; border: 1px solid rgba(128, 128, 128, 0.3);">
+    <source src="{{ $player.url }}" type="video/mp4">
+    {{- if eq $i 0 }}
+    <a href="{{ $player.url }}">Video: {{ $title }}</a>
+    {{- end }}
   </video>
   {{- with $caption }}
   <figcaption style="font-style: italic;">{{ . | markdownify }}</figcaption>
   {{- end }}
 </figure>
+      {{- if $paired }}</div>{{ end -}}
+    {{- end -}}
+  {{- end -}}
 {{- end -}}
 {{- end -}}
