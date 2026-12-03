@@ -28,7 +28,7 @@ Render a visual component on the page.
 | [`render`](render/) | Embeds the interactive changelog browser on a page |
 | [`table`](table/) | Wraps a markdown table so the author picks how its columns size |
 | [`tabs`](tabs/) | Groups tab shortcodes into one tabbed block, with page-unique DOM ids |
-| [`video`](video/) | Plays a short, silent screen recording from the assets directory |
+| [`video`](video/) | Plays a short, silent screen recording from a videos host or the assets directory |
 
 ## Gating
 

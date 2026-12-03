@@ -8,11 +8,16 @@ import { target } from "./helpers/target";
 // recording that opens a guide.
 //
 // The fixture's "Videos from the assets directory" section
-// (assets/conrefs/test/everything.md) has two calls, each tagged in `title`:
+// (assets/conrefs/test/everything.md) has five calls, each tagged in `title`:
 //   MARKER_VIDEO_DEFAULT   src + title only. The poster comes from the .jpg
 //                          beside the file, and `main` ships its own recording
 //                          at video/main/demo.mp4 (the versioned override).
 //   MARKER_VIDEO_NOPOSTER  no poster file; caption, width, and loop set.
+//   MARKER_VIDEO_LOCAL     named like a hosted video, but assets/video/ has the file,
+//                          so the local file wins.
+//   MARKER_VIDEO_HOSTED    a path that is not under assets/, so it resolves
+//                          against params.videos.baseURL (set in the fixture configs).
+//   MARKER_VIDEO_URL       a full URL, with an explicit poster from assets/.
 //
 // A src that does not exist renders nothing and logs a build warning. That case
 // has no fixture call, because the warning would fail hugo-warnings.spec.ts.
@@ -86,6 +91,35 @@ test.describe("video shortcode", () => {
         expect(v!.tag).toMatch(/\sloop(\s|>|=)/);
         expect(v!.tag).toMatch(/width:\s*480px/);
         expect(v!.figure).toMatch(/<figcaption[^>]*>MARKER_VIDEO_CAPTION with <strong>bold<\/strong> text<\/figcaption>/);
+      });
+
+      test("a path that is not under assets/ plays from the site's videos base URL", () => {
+        const v = found().get("MARKER_VIDEO_HOSTED");
+        expect(v, "player not rendered").toBeTruthy();
+        // The fixture sets params.videos.baseURL with a trailing slash, which must not double.
+        expect(v!.src).toBe("https://videos.example.test/docs/hosted/demo.mp4");
+        expect(v!.fallbackHref).toBe(v!.src);
+        // Nothing is fetched at build time, so the poster is assumed beside the video.
+        expect(v!.tag).toMatch(/poster="?https:\/\/videos\.example\.test\/docs\/hosted\/demo\.jpg/);
+        expect(v!.tag).toMatch(/preload="?none/);
+      });
+
+      test("a file under assets/video/ wins over the videos host", () => {
+        // src="noposter.mp4" is not an asset as written, but assets/video/noposter.mp4 is.
+        const v = found().get("MARKER_VIDEO_LOCAL");
+        expect(v, "player not rendered").toBeTruthy();
+        expect(v!.src).toMatch(/video\/noposter\.mp4$/);
+        expect(v!.src).not.toContain("videos.example.test");
+        expect(published(v!.src), `video not published: ${v!.src}`).toBe(true);
+      });
+
+      test("a full URL is used as written, with a poster from assets/", () => {
+        const v = found().get("MARKER_VIDEO_URL");
+        expect(v, "player not rendered").toBeTruthy();
+        expect(v!.src).toBe("https://videos.example.test/elsewhere/demo.mp4");
+        const poster = v!.tag.match(/poster="?([^"\s>]+)/)?.[1] ?? "";
+        expect(poster).toMatch(/img\/test\/light\.svg$/);
+        expect(published(poster), `poster not published: ${poster}`).toBe(true);
       });
 
       test("the Markdown twin carries a link to the video", () => {

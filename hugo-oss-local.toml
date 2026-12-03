@@ -447,3 +447,8 @@ pageContextMode = "siteParams"
   changeFreq = ''
   filename = 'sitemap.xml'
   priority = -1
+
+# Where the video shortcode finds a recording that is named by path only
+# (see layouts/_shortcodes/video.html). A reserved test domain: nothing is fetched at build time.
+[params.videos]
+  baseURL = "https://videos.example.test/docs/"

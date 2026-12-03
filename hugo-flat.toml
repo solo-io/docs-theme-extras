@@ -154,3 +154,8 @@ cascade = [
   [params.pdfDownload]
     distribution = "oss"
     product = "flatprod"
+
+# Where the video shortcode finds a recording that is named by path only
+# (see layouts/_shortcodes/video.html). A reserved test domain: nothing is fetched at build time.
+[params.videos]
+  baseURL = "https://videos.example.test/docs/"
