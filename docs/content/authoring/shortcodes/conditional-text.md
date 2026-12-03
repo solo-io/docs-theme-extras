@@ -6,7 +6,7 @@
 # `npm run gen:docs -- --check` and fails on any diff.
 title: conditional-text
 description: "Includes or excludes its body based on the page's build condition"
-weight: 120
+weight: 180
 ---
 
 Either call form works, and both produce identical HTML.

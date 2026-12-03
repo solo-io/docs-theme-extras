@@ -161,6 +161,10 @@ pageContextMode = "siteParams"
 
 # Brand layer selector for head-end.html. Loads brand-oss.css.
 [params.themeExtras]
+  # The product mark that the tutorial-banner (art="logo") and landing-hero
+  # shortcodes inline. An SVG under assets/, drawn in currentColor. Read only
+  # by those two shortcodes, so it changes no other page.
+  productMark = "img/product-mark.svg"
   brand = "oss"
   # No custom alertTypes here: solo is built into the theme
   # (components/github-style-alert.html + data/icons.yaml), so custom-alert.spec

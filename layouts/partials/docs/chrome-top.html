@@ -30,5 +30,14 @@
 
   Do NOT call `partial "docs/chrome-top.html"` from the override — your file
   wins the lookup, so that is infinite recursion.
+
+  The product sub-navigation bar (docs/product-subnav.html) renders here too,
+  under the banner, but only when `params.subnav.items` is configured; with
+  no such key it emits nothing, so the default output is unchanged. An
+  override that wants the bar calls it by name, like the banner:
+
+      {{ partial "docs/announcement-banner.html" . }}
+      {{ partial "docs/product-subnav.html" . }}
 */ -}}
 {{- partial "docs/announcement-banner.html" . -}}
+{{- partial "docs/product-subnav.html" . -}}

@@ -127,6 +127,13 @@ const PARAM_DOCS: Record<string, string> = {
     "host-less `baseURL` (`\"/\"`) must set it, or those outputs carry " +
     "root-relative URLs, which the sitemap protocol and Open Graph do not " +
     "allow.",
+  productMark:
+    "The product mark that the `tutorial-banner` (`art=\"logo\"`) and " +
+    "`landing-hero` shortcodes draw: a path under `assets/` to an SVG, such " +
+    "as `icons/product.svg`. The SVG is inlined so it takes the color of the " +
+    "surface it sits on; draw it in `currentColor`. Unset, or pointing at a " +
+    "missing file, the shortcodes leave the mark out. See " +
+    "[Docs navigation and landing pages](../docs-navigation/).",
   schemaOrgName:
     "Organization name in the schema.org JSON-LD block. Defaults to " +
     "`site.Title`, which is usually right; set it when the legal or brand name " +

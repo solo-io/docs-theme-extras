@@ -1,0 +1,30 @@
+{{- /*
+  Shortcode: panel
+  Summary: A boxed section with its own h2, for a page made of a few self-contained blocks.
+  Group: ui-components
+  CallForm: percent
+  Overrides: none
+
+  Parameters:
+    - title | string | yes | — | Panel heading, rendered as an h2.
+    - id | string | no | — | Anchor for the heading. Defaults to the anchor Hugo derives from the title.
+
+  Example:
+    {{% panel title="Install with Helm" id="helm" %}}
+    Body in **Markdown**.
+    {{% /panel %}}
+
+  Notes:
+    Call it with the percent form. The heading is emitted as Markdown and
+    rendered with the page, which is what lists it under "On this page" and
+    gives it an anchor; the angle form prints the `##` literally. The blank
+    lines around the Markdown inside the wrapper are load-bearing: without
+    them Goldmark treats the whole block as raw HTML.
+*/ -}}
+<div class="doc-panel">
+
+## {{ .Get "title" }}{{ with .Get "id" }} {#{{ . }}}{{ end }}
+
+{{ .Inner }}
+
+</div>

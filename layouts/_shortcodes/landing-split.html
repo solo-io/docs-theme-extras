@@ -1,0 +1,58 @@
+{{- /*
+  Shortcode: landing-split
+  Summary: A two-column landing block, Markdown on the left and a figure on the right, stacked on narrow screens.
+  Group: ui-components
+  CallForm: angle
+  Overrides: none
+
+  Parameters:
+    - figure | string | no | — | Name of a partial in the consuming site that draws the figure, such as product/diagram.html. Takes precedence over image.
+    - image | path | no | — | An image under assets/ for the figure. An SVG is inlined so it can follow the light and dark theme; any other format renders as an img.
+    - alt | string | no | — | Text alternative for image. Leave it empty for a decorative image.
+
+  Example:
+    {{< landing-split >}}
+    Body text in **Markdown**, with a [link](https://example.com).
+    {{< /landing-split >}}
+
+  Notes:
+    The inner content goes through the page's Markdown renderer as a block,
+    so headings, lists and links work. With neither `figure` nor `image`, the
+    text takes the full width.
+
+    `figure` is for a diagram drawn as an inline SVG template, which can use
+    the site's own resources and classes; the partial receives the calling
+    page as its context. A missing partial fails the build, so a typo does
+    not ship an empty column.
+*/ -}}
+{{- $figure := .Get "figure" -}}
+{{- $image := .Get "image" -}}
+{{- $alt := .Get "alt" | default "" -}}
+<div class="landing-split{{ if not (or $figure $image) }} landing-split-text-only{{ end }}">
+  <div class="landing-split-text">
+    {{ .Inner | .Page.RenderString (dict "display" "block") }}
+  </div>
+  {{- if $figure }}
+  <div class="landing-split-figure">
+    {{- if templates.Exists (printf "partials/%s" $figure) -}}
+      {{- partial $figure .Page -}}
+    {{- else if templates.Exists (printf "_partials/%s" $figure) -}}
+      {{- partial $figure .Page -}}
+    {{- else -}}
+      {{- errorf "landing-split: figure partial %q not found, called from %s" $figure .Position -}}
+    {{- end -}}
+  </div>
+  {{- else if $image }}
+  <div class="landing-split-figure">
+    {{- with resources.Get $image -}}
+      {{- if eq .MediaType.SubType "svg" -}}
+        {{- .Content | replaceRE "<svg" (printf `<svg role="img" aria-label="%s"` ($alt | htmlEscape)) | safeHTML -}}
+      {{- else -}}
+        <img src="{{ .RelPermalink }}" alt="{{ $alt }}" loading="lazy" />
+      {{- end -}}
+    {{- else -}}
+      {{- errorf "landing-split: image %q not found under assets/, called from %s" $image .Position -}}
+    {{- end -}}
+  </div>
+  {{- end }}
+</div>

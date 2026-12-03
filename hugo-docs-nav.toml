@@ -1,0 +1,104 @@
+# DOCS NAVIGATION OPT-INS.
+#
+# An OVERLAY on hugo-oss.toml, built as
+#
+#   hugo --config hugo-oss.toml,hugo-docs-nav.toml
+#
+# It switches on the four navigation features that are opt-in because they
+# change pages for any site that has them, and checks them together on a
+# versioned site with sections, the shape kagent-oss-website has:
+#
+#   [params.subnav]           the product sub-nav bar (docs/product-subnav.html)
+#   sidebar: in front matter  the grouped sidebar (sidebar.html), via a v2
+#                             version root that carries a `sidebar` list
+#   [params.sectionDropdown]  link = "…", the section selector as a plain link
+#   homeRedirect              the home page sends the reader to the docs
+#
+# WHY AN OVERLAY. Each of these changes the chrome of every page that has it.
+# Set on hugo-oss.toml they would move the navbar, the sidebar and the top of
+# every page under the assertions the branded builds already carry, and the
+# point of this module's opt-ins is that a site that does not set them is
+# unchanged, which those builds go on proving.
+#
+# Built by `make build-docs-nav`; asserted by tests/docs-nav.spec.ts, which
+# reads public-docs-nav/ directly and skips when it is absent.
+publishDir = "public-docs-nav/test"
+
+[module]
+  # Mounts are a list, and a later config file REPLACES a list rather than
+  # appending to it, so this overlay restates every import and mount of
+  # hugo-oss.toml with one mount added at the front. Keep it in sync with
+  # hugo-oss.toml; tests/docs-nav.spec.ts fails on a missing page if the two
+  # drift.
+  [[module.imports]]
+    path = "github.com/imfing/hextra"
+    disable = false
+  # The v2 version root with a `sidebar` list, FIRST, so it wins over the
+  # base fixture's v2/_index.md, which the next mount also provides.
+  [[module.mounts]]
+    source = "fixture/nav-demo/v2"
+    target = "content/v2"
+  [[module.mounts]]
+    source = "fixture/content/en/test"
+    target = "content"
+  [[module.mounts]]
+    source = "fixture/tabs-demo/v3"
+    target = "content/v3"
+  [[module.mounts]]
+    source = "fixture/layouts"
+    target = "layouts"
+  [[module.mounts]]
+    source = "layouts"
+    target = "layouts"
+  [[module.mounts]]
+    source = "assets"
+    target = "assets"
+  [[module.mounts]]
+    source = "fixture/assets"
+    target = "assets"
+  [[module.mounts]]
+    source = "fixture/static"
+    target = "static"
+  [[module.mounts]]
+    source = "data"
+    target = "data"
+  [[module.mounts]]
+    source = "fixture/data"
+    target = "data"
+
+[params]
+  # The home page sends the reader to the current version's root.
+  homeRedirect = "/v2"
+
+  # The section selector as a plain link to the v2 root, labelled as the
+  # button would be (params.product here).
+  [params.sectionDropdown]
+    link = "/v2"
+
+  # The product sub-nav. `defaultRoot` is where pages outside a version tree
+  # (the home page, taxonomy pages) link into. Items cover each target form:
+  # the root, a path under it with an old-layout fallback, `also` pages, an
+  # absolute target, a version-limited item, and one whose target does not
+  # exist and must be skipped.
+  [params.subnav]
+    defaultRoot = "/v2"
+    [[params.subnav.items]]
+      label = "Overview"
+      root = true
+    [[params.subnav.items]]
+      label = "MARKER_SUBNAV_EVERYTHING"
+      paths = ["no-such-page", "everything"]
+    [[params.subnav.items]]
+      label = "MARKER_SUBNAV_NESTED"
+      paths = ["nested"]
+      also = ["nav-group"]
+    [[params.subnav.items]]
+      label = "MARKER_SUBNAV_ABS"
+      abs = "/demo"
+    [[params.subnav.items]]
+      label = "MARKER_SUBNAV_V1_ONLY"
+      paths = ["everything"]
+      versions = ["v1"]
+    [[params.subnav.items]]
+      label = "MARKER_SUBNAV_MISSING"
+      paths = ["does-not-exist"]

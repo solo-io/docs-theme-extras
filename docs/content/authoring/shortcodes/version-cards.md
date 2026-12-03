@@ -6,7 +6,7 @@
 # `npm run gen:docs -- --check` and fails on any diff.
 title: version-cards
 description: "Renders a card grid mirroring the navbar version dropdown"
-weight: 220
+weight: 280
 ---
 
 Either call form works, and both produce identical HTML.

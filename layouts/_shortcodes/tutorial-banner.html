@@ -1,0 +1,82 @@
+{{- /*
+  Shortcode: tutorial-banner
+  Summary: A dark banner that opens a page: headline, one line of text, an optional call to action and an at-a-glance flow.
+  Group: ui-components
+  CallForm: angle
+  Overrides: none
+
+  Parameters:
+    - title | string | no | the page title | Headline, rendered as the page's visible h1.
+    - text | string | no | the page description | One line under the headline, rendered as Markdown.
+    - cta | string | no | — | Link text of the call to action. No link renders without it.
+    - page | path | no | the calling page | Target page of the call to action, resolved with the calling page's GetPage. The build fails when the page does not exist.
+    - anchor | string | no | — | Anchor on the target page, without the leading #.
+    - art | string | no | stripes | Decoration in the right corner. Either stripes, or logo for a large faint copy of the product mark (themeExtras.productMark).
+    - badge-image | path | no | — | With art=logo, a small image under assets/ shown under the mark, such as the logo of a component the page is about.
+    - badge-text | string | no | — | Label beside badge-image, also used as its alt text.
+    - replace-title | bool | no | true | The banner carries the page's h1, and the theme hides its own title row and description. Set false for a banner further down a page; the headline then renders as styled text, not a heading.
+    - flow | string | no | — | A row of boxes joined by arrows. Boxes are separated by a vertical bar, and a box can carry a caption after a double colon. See Notes.
+
+  Example: {{< tutorial-banner replace-title="false" title="Install the product" text="Set up a cluster and install in a few commands." flow="Cluster::kind or your own|Install::CLI or Helm|Verify" >}}
+
+  Notes:
+    Called with no parameters it shows the page's own title and description,
+    which is the common case on a section page:
+
+        {{< tutorial-banner >}}
+
+    `flow` takes boxes separated by `|`, each optionally followed by `::` and
+    a caption, for example `flow="AgentTemplate::what it does|Harness::where it runs|Agent"`.
+
+    By default the banner renders the page's h1, so the theme hides its own
+    title row and page description on that page (a `:has()` rule in
+    docs-theme-extras.css keyed on `data-page-title`). Use it once per page,
+    at the top, or pass `replace-title="false"`.
+
+    `art="logo"` reads the product mark from `params.themeExtras.productMark`,
+    an SVG under assets/ that is inlined so it can take the banner's color.
+    When that key is unset or the file is missing, the corner is left empty.
+*/ -}}
+{{- $cta := .Get "cta" -}}
+{{- $target := .Page -}}
+{{- with .Get "page" -}}{{- $target = $.Page.GetPage . -}}{{- end -}}
+{{- if not $target -}}{{- errorf "tutorial-banner: page %q not found, called from %s" (.Get "page") .Position -}}{{- end -}}
+{{- $replace := ne (.Get "replace-title") "false" -}}
+<div class="tutorial-banner not-prose"{{ if $replace }} data-page-title{{ end }}>
+  <div class="tutorial-banner-body">
+    {{- if $replace }}
+    <h1>{{ .Get "title" | default .Page.Title }}</h1>
+    {{- else }}
+    <p class="tutorial-banner-title">{{ .Get "title" | default .Page.Title }}</p>
+    {{- end }}
+    {{- with (.Get "text" | default .Page.Description) }}<p>{{ $.Page.RenderString . }}</p>{{ end -}}
+    {{- if $cta -}}
+      <a class="tutorial-banner-cta" href="{{ $target.RelPermalink }}{{ with .Get "anchor" }}#{{ . }}{{ end }}">{{ $cta }} <span aria-hidden="true">→</span></a>
+    {{- end -}}
+  </div>
+  {{- with .Get "flow" -}}
+    {{- $nodes := split . "|" -}}
+    <ol class="tutorial-banner-flow" aria-label="At a glance">
+      {{- range $i, $node := $nodes -}}
+        {{- $parts := split $node "::" -}}
+        {{- if gt $i 0 -}}
+          <li class="tutorial-banner-flow-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></li>
+        {{- end -}}
+        <li class="tutorial-banner-flow-node">
+          <span class="tutorial-banner-flow-title">{{ index $parts 0 | strings.TrimSpace }}</span>
+          {{- if gt (len $parts) 1 -}}<span class="tutorial-banner-flow-caption">{{ index $parts 1 | strings.TrimSpace }}</span>{{- end -}}
+        </li>
+      {{- end -}}
+    </ol>
+  {{- end -}}
+  {{- if eq (.Get "art" | default "stripes") "logo" -}}
+    {{- partial "utils/product-mark.html" (dict "class" "tutorial-banner-logo") -}}
+    {{- with .Get "badge-image" -}}
+      {{- with resources.Get . -}}
+        <span class="tutorial-banner-badge"><img src="{{ .RelPermalink }}" alt="{{ $.Get "badge-text" | default "" }}" aria-hidden="true" width="40" height="40" />{{ with $.Get "badge-text" }}<span>{{ . }}</span>{{ end }}</span>
+      {{- end -}}
+    {{- end -}}
+  {{- else -}}
+    <div class="tutorial-banner-stripes" aria-hidden="true"></div>
+  {{- end -}}
+</div>

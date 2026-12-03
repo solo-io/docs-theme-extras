@@ -1,0 +1,70 @@
+{{- /*
+  Shortcode: landing-hero
+  Summary: A dark hero banner for a docs landing page, with an optional drawn product UI running off its right edge.
+  Group: ui-components
+  CallForm: angle
+  Overrides: none
+
+  Parameters:
+    - title | string | yes | — | Headline, rendered as the page's visible h1.
+    - replace-title | bool | no | true | The hero carries the page's h1, and the theme hides its own title row and description. Set false to keep them; the headline then renders as styled text, not a heading.
+    - ui-nav | string | no | — | Items of the drawn UI's side menu, separated by a vertical bar. The first item shows as selected. The drawn UI renders only when this is set.
+    - ui-product | string | no | params.product | Product name in the drawn UI's top bar.
+    - ui-heading | string | no | the first ui-nav item | Heading of the drawn UI's main panel.
+    - ui-text | string | no | — | Line under that heading.
+    - ui-tiles | string | no | — | Stat tiles in the main panel, separated by a vertical bar. Each tile is label::value::caption, and the caption is optional.
+
+  Example: {{< landing-hero replace-title="false" title="Run AI agents on Kubernetes" ui-nav="Dashboard|Agents|Models|Tools" ui-product="Product" ui-text="Overview of agents, models, and recent activity." ui-tiles="Agents::42::42 ready|Models::6|Tools::14" >}}
+
+  Notes:
+    The drawn UI is HTML and CSS rather than a cropped screenshot, so it stays
+    sharp at any size and its labels are parameters. It is an illustration,
+    not a capture of a real system, and it is hidden from assistive
+    technology. The banner is dark in both themes.
+
+    The product mark (`params.themeExtras.productMark`, an SVG under assets/)
+    is drawn as a faint watermark behind the headline and as the logo in the
+    drawn UI's top bar; both are left out when the key is unset.
+
+    By default the hero renders the page's h1, so the theme hides its own
+    title row and page description on that page, keyed on `data-page-title`. The theme also restyles a
+    `cards` row placed directly after the hero as large action buttons.
+*/ -}}
+{{- $nav := slice -}}
+{{- with .Get "ui-nav" -}}{{- range split . "|" -}}{{- $nav = $nav | append (strings.TrimSpace .) -}}{{- end -}}{{- end -}}
+{{- $replace := ne (.Get "replace-title") "false" -}}
+<div class="landing-hero not-prose"{{ if $replace }} data-page-title{{ end }}>
+  {{- partial "utils/product-mark.html" (dict "class" "landing-hero-mark") }}
+  {{- if $replace }}
+  <h1 class="landing-hero-title">{{ .Get "title" }}</h1>
+  {{- else }}
+  <p class="landing-hero-title">{{ .Get "title" }}</p>
+  {{- end }}
+  {{- if $nav }}
+  <div class="landing-hero-shot" aria-hidden="true">
+    <div class="landing-ui-bar">
+      {{- partial "utils/product-mark.html" (dict "class" "landing-ui-logo") -}}
+      <span>{{ .Get "ui-product" | default site.Params.product }}</span>
+    </div>
+    <div class="landing-ui-body">
+      <div class="landing-ui-side">
+        {{- range $i, $label := $nav -}}
+          <div class="landing-ui-item{{ if eq $i 0 }} is-active{{ end }}"><i></i>{{ $label }}</div>
+        {{- end -}}
+      </div>
+      <div class="landing-ui-main">
+        <div class="landing-ui-h">{{ .Get "ui-heading" | default (index $nav 0) }}</div>
+        {{- with .Get "ui-text" }}<div class="landing-ui-sub">{{ . }}</div>{{ end -}}
+        {{- with .Get "ui-tiles" }}
+        <div class="landing-ui-tiles">
+          {{- range split . "|" -}}
+            {{- $p := split . "::" -}}
+            <div class="landing-ui-tile"><span>{{ index $p 0 | strings.TrimSpace }}</span>{{ if gt (len $p) 1 }}<b>{{ index $p 1 | strings.TrimSpace }}</b>{{ end }}{{ if gt (len $p) 2 }}<small>{{ index $p 2 | strings.TrimSpace }}</small>{{ end }}</div>
+          {{- end -}}
+        </div>
+        {{- end }}
+      </div>
+    </div>
+  </div>
+  {{- end }}
+</div>

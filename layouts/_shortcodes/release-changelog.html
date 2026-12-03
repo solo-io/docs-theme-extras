@@ -1,0 +1,50 @@
+{{- /*
+  Shortcode: release-changelog
+  Summary: Renders the releases in a site data file as a changelog, newest first, one h2 per release.
+  Group: external-content
+  CallForm: percent
+  Overrides: none
+
+  Parameters:
+    - data | string | no | releases | Name of the data file under data/, without its extension. Same format as latest-release.
+    - prereleases | bool | no | false | Also list entries marked prerelease, such as rc and alpha tags.
+    - limit | int | no | 0 | Show at most this many releases. 0 shows all.
+
+  Example: code-only
+
+  Notes:
+    Call it with the percent form so each release heading goes through
+    Markdown and lands in the page's "On this page" list:
+
+        {{% release-changelog %}}
+        {{% release-changelog prereleases="true" limit="10" %}}
+
+    Each entry needs `tag`, `date`, `url`, `prerelease` and `html`, the
+    release notes as HTML. **`html` is inserted as is, without escaping.**
+    The site that writes the data file must sanitize it first, because
+    release notes carry text that any contributor writes, such as pull
+    request titles. Render the notes with raw HTML turned off, then clean the
+    result against an allowlist of tags and of http and https URLs. kagent's
+    scripts/sync-kagent-releases.py does this with markdown-it-py and nh3.
+
+    Store `html` on one line. The shortcode places it inside a div in the
+    Markdown, and Goldmark passes an HTML block through untouched only until
+    the first blank line. Encode newlines inside pre blocks as `&#10;`.
+*/ -}}
+{{- $key := .Get "data" | default "releases" -}}
+{{- $showPre := eq (.Get "prereleases") "true" -}}
+{{- $limit := int (.Get "limit" | default "0") -}}
+{{- $releases := slice -}}
+{{- with index hugo.Data $key -}}
+  {{- range .releases -}}
+    {{- if or $showPre (not .prerelease) -}}{{- $releases = $releases | append . -}}{{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- if gt $limit 0 -}}{{- $releases = first $limit $releases -}}{{- end -}}
+{{- range $releases }}
+## {{ .tag | htmlEscape }} {#{{ anchorize .tag }}}
+
+Released {{ (time.AsTime .date).Format "January 2, 2006" }}. [{{ if strings.Contains .url "github.com/" }}View on GitHub{{ else }}View the release{{ end }}]({{ .url }})
+
+<div class="release-notes-body">{{ .html | replaceRE "\n" " " | safeHTML }}</div>
+{{ end -}}

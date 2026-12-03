@@ -1,0 +1,10 @@
+{{- /* Figure partial for landing-split's `figure` parameter, used by the
+       `everything` fixture page. Draws with the --landing-* classes that
+       docs-theme-extras.css defines, the way a consumer's diagram does. */ -}}
+<svg viewBox="0 0 200 80" role="img" aria-label="Fixture diagram: one node feeding another" data-fixture-figure>
+  <rect x="8" y="20" width="70" height="40" rx="8" class="landing-node-primary" />
+  <text x="43" y="45" text-anchor="middle" font-size="12" class="landing-text-on-primary">source</text>
+  <path d="M78 40 H118" class="landing-wire" />
+  <rect x="122" y="20" width="70" height="40" rx="8" class="landing-node" />
+  <text x="157" y="45" text-anchor="middle" font-size="12" class="landing-text">target</text>
+</svg>

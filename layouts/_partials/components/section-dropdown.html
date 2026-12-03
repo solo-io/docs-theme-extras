@@ -43,7 +43,26 @@
   one with nav links beside it.
 */ -}}
 {{- $sections := . -}}
-{{- if gt (len $sections) 1 -}}
+{{- /* LINK MODE: `[params.sectionDropdown] link = "/<content path>"`. The
+       control becomes a plain link to that page, with the same label the
+       button would carry, and no menu. For a site whose sections are
+       reachable another way (kagent lists kmcp in its product sub-nav, see
+       docs/product-subnav.html) and that wants the navbar to read as one
+       "Docs" entry rather than a selector. It keeps the .section-dropdown and
+       .section-dropdown-btn classes so it is placed and styled exactly like
+       the button; with no .section-dropdown-menu inside, the dropdown script
+       has nothing to open. The sections stay registered, since the sidebar
+       and the version dropdown's scoping read that registration. Opt-in: a
+       site without the key renders the selector as before. */ -}}
+{{- $linkPage := false -}}
+{{- with site.Params.sectionDropdown -}}{{- with .link -}}{{- $linkPage = site.GetPage . -}}{{- end -}}{{- end -}}
+{{- if and $linkPage (gt (len $sections) 1) -}}
+<div class="section-dropdown{{ if not site.Params.versions }} section-dropdown-inline{{ end }}">
+  <a class="section-dropdown-btn section-dropdown-link" href="{{ $linkPage.RelPermalink }}">
+    <span>{{ partial "utils/section-dropdown-label.html" . }}</span>
+  </a>
+</div>
+{{- else if gt (len $sections) 1 -}}
 {{- /* Button label resolved in utils/section-dropdown-label.html rather than
        inline. It is a three-way fall-through (current section, configured
        title, product name) with a nil-guard on the config table, which is more

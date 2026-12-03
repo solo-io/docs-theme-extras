@@ -142,6 +142,22 @@
     {{- $urlParts := split (strings.Trim $context.RelPermalink "/") "/" -}}
     {{- if eq (index $urlParts (sub (len $urlParts) 1)) . -}}
       {{- $isSectionLanding = true -}}
+      {{- /* The last URL segment naming a section is not enough: kagent's
+             /docs/kagent/latest/about/architecture/kagent/ ends in "kagent"
+             and lost its tree. When the section's root page resolves, the
+             page must be that root. When it does not resolve (a contentDir
+             that the GetPage spellings miss), keep the old answer. */ -}}
+      {{- $secRoot := site.GetPage (printf "/%s" .) -}}
+      {{- if not $secRoot -}}{{- $secRoot = site.GetPage (printf "/docs/%s" .) -}}{{- end -}}
+      {{- with $secRoot -}}
+        {{- if ne .RelPermalink $context.RelPermalink -}}{{- $isSectionLanding = false -}}{{- end -}}
+      {{- end -}}
+      {{- /* A section with no versions of its own (kagent-oss-website's kmcp)
+             has no versions to pick on its landing, so it shows its tree
+             there like any other page of the section. */ -}}
+      {{- if not (partial "utils/resolve-section-versions.html" .) -}}
+        {{- $isSectionLanding = false -}}
+      {{- end -}}
     {{- end -}}
   {{- end -}}
 {{- end -}}
@@ -417,7 +433,15 @@
                              error rather than a shape to paper over. */ -}}
                       {{- $versionLanding := cond $isOSSShape (printf "/docs/%s/%s" $section .linkVersion) (cond (ne $sectionSegment "") (printf "/%s/%s" $sectionSegment .linkVersion) (printf "/%s" .linkVersion)) -}}
                       {{- $hasSectionRoot := or $isOSSShape (ne $sectionSegment "") -}}
-                      {{- if or (site.GetPage $versionLanding) (not $hasSectionRoot) -}}
+                      {{- $landingPage := site.GetPage $versionLanding -}}
+                      {{- /* A site served under a /docs/ baseURL with no docs/
+                             directory in its content tree (kagent-oss-website)
+                             has the same URLs, but its content path drops the
+                             /docs prefix. Same fallback as utils/version-root.html. */ -}}
+                      {{- if and (not $landingPage) $isOSSShape -}}
+                        {{- $landingPage = site.GetPage (printf "/%s/%s" $section .linkVersion) -}}
+                      {{- end -}}
+                      {{- if or $landingPage (not $hasSectionRoot) -}}
                         {{- if $isOSSShape -}}
                           {{- $href = printf "/docs/%s/%s/" $section .linkVersion -}}
                         {{- else -}}
@@ -483,7 +507,11 @@
             {{- with site.GetPage (printf "%s%s" $vr.lookupPath .) -}}{{- $navRoot = . -}}{{- end -}}
           {{- end -}}
           <nav class="sidebar-nav" data-tab-panel="{{ $activeTab }}" aria-label="{{ (T "docsNavigation") | default "Docs" }}">
-            {{- template "render-sidebar-tree" (dict "page" $navRoot "current" $context "versionPrefix" $versionPrefix "depth" 0 "emptyRootLink" $tabsEnabled) -}}
+            {{- if $navRoot.Params.sidebar -}}
+              {{- template "render-sidebar-groups" (dict "root" $navRoot "current" $context "versionPrefix" $versionPrefix) -}}
+            {{- else -}}
+              {{- template "render-sidebar-tree" (dict "page" $navRoot "current" $context "versionPrefix" $versionPrefix "depth" 0 "emptyRootLink" $tabsEnabled) -}}
+            {{- end -}}
           </nav>
           {{- /* Mobile only: pre-render the OTHER tabs' trees as hidden panels
                  so tapping a tab in the drawer swaps the link structure in place
@@ -583,6 +611,25 @@
         {{- if and (gt (len $sections) 1) (eq $sectionSegment "") -}}
           {{- $orphan = true -}}
         {{- end -}}
+      {{- else -}}
+        {{- /* A VERSION-LESS SECTION ON A VERSIONED SITE. kagent-oss-website
+               versions its `kagent` section but not `kmcp`, in one build. A
+               kmcp page reaches this branch (no version tree), and the
+               default above roots it at site.Home: every doc set merged, 433
+               links on a kmcp page instead of its 30. When the page resolves
+               to a registered section, root there instead. A page in no
+               section (taxonomy pages, flat pages above the version trees)
+               resolves to "" and keeps the default, so the gate above still
+               holds for it. */ -}}
+        {{- with $sectionSegment -}}
+          {{- $sectionRoot := site.GetPage (printf "/%s" .) -}}
+          {{- if not $sectionRoot -}}
+            {{- $sectionRoot = site.GetPage (printf "/docs/%s" .) -}}
+          {{- end -}}
+          {{- with $sectionRoot -}}
+            {{- if or (eq $context.RelPermalink .RelPermalink) ($context.IsDescendant .) -}}{{- $navRoot = . -}}{{- end -}}
+          {{- end -}}
+        {{- end -}}
       {{- end -}}
 
       {{- if $orphan -}}
@@ -619,7 +666,11 @@
             <span class="sidebar-mobile-only sidebar-mobile-row-label">{{ (T "contents") | default "Contents" }}</span>
           {{- end -}}
           <nav class="sidebar-nav" aria-label="{{ (T "docsNavigation") | default "Docs" }}">
-            {{- template "render-sidebar-tree" (dict "page" $navRoot "current" $context "versionPrefix" "" "depth" 0) -}}
+            {{- if $navRoot.Params.sidebar -}}
+              {{- template "render-sidebar-groups" (dict "root" $navRoot "current" $context "versionPrefix" "") -}}
+            {{- else -}}
+              {{- template "render-sidebar-tree" (dict "page" $navRoot "current" $context "versionPrefix" "" "depth" 0) -}}
+            {{- end -}}
           </nav>
         </div>
       </aside>
@@ -654,10 +705,17 @@
          rooted inside the active tab's directory, so no per-item filtering is
          needed here — this renders the whole subtree of whatever root it's
          given. */ -}}
+  {{- /* `sidebarHidden: true` in a page's front matter leaves that page out
+         of the tree; it is still built, linked, searchable and listed in
+         section cards. `hide` is a list of RelPermalinks the caller leaves
+         out, passed by a grouped sidebar's `tree` entry (see
+         render-sidebar-groups). Neither is set by a site that does not use
+         them, so the tree is unchanged there. */ -}}
+  {{- $hide := .hide | default slice -}}
   {{- $children := slice -}}
   {{- range $page.Pages -}}
-    {{- $include := true -}}
-    {{- if ne $versionPrefix "" -}}
+    {{- $include := and (ne .Params.sidebarHidden true) (not (in $hide .RelPermalink)) -}}
+    {{- if and $include (ne $versionPrefix "") -}}
       {{- $include = hasPrefix .RelPermalink $versionPrefix -}}
     {{- end -}}
     {{- if $include -}}{{- $children = $children | append . -}}{{- end -}}
@@ -672,8 +730,8 @@
 
         {{- $grandchildren := slice -}}
         {{- range .Pages -}}
-          {{- $include := true -}}
-          {{- if ne $versionPrefix "" -}}
+          {{- $include := and (ne .Params.sidebarHidden true) (not (in $hide .RelPermalink)) -}}
+          {{- if and $include (ne $versionPrefix "") -}}
             {{- $include = hasPrefix .RelPermalink $versionPrefix -}}
           {{- end -}}
           {{- if $include -}}{{- $grandchildren = $grandchildren | append . -}}{{- end -}}
@@ -730,7 +788,7 @@
 
           {{- if and $hasChildren (lt $depth $maxDepth) -}}
             <div class="sidebar-children"{{ if not $childIsExpanded }} hidden{{ end }}>
-              {{- template "render-sidebar-tree" (dict "page" . "current" $current "versionPrefix" $versionPrefix "depth" (add $depth 1)) -}}
+              {{- template "render-sidebar-tree" (dict "page" . "current" $current "versionPrefix" $versionPrefix "depth" (add $depth 1) "hide" $hide) -}}
             </div>
           {{- end -}}
         </li>
@@ -762,5 +820,137 @@
         </div>
       </li>
     </ul>
+  {{- end -}}
+{{- end -}}
+
+{{- /* GROUPED SIDEBAR. A nav root (a version root, or a section root on a
+       version-less site) can lay out its own left nav with a `sidebar` list
+       in its front matter: named groups of hand-picked entries, in the order
+       given. Pages keep their URLs; only the nav is rearranged. Opt-in: a
+       root without the key renders render-sidebar-tree as before.
+
+       sidebar:
+         - group: Get started          # heading above the entries (optional)
+           items:
+             - title: Overview         # label; defaults to the page's LinkTitle
+               page: "."               # path under the nav root; "." is the root
+             - page: reference
+               tree: true              # nest the page's own children below it
+               hide: [reference/cli]   # leave pages out of that tree, such as
+                                       # one that is its own entry elsewhere
+             - title: Features
+               page: features
+               items: [...]            # or nest hand-picked entries instead
+             - title: Use cases        # a CATEGORY: an entry with an anchor
+               page: guides
+               anchor: use-cases       # links to guides/#use-cases
+               items: [...]
+
+       A category links to a section of its page and groups the entries under
+       it. It is styled as a small label (.sidebar-category), it is never the
+       active entry, and it opens only for the pages listed under it. An entry
+       whose page does not resolve is skipped with a build warning, so a moved
+       page cannot leave a dead link in the nav. Nesting stops four levels
+       down. */ -}}
+{{- define "render-sidebar-groups" -}}
+  {{- $root := .root -}}
+  {{- range $root.Params.sidebar -}}
+    {{- with .group -}}<p class="sidebar-group-heading">{{ . }}</p>{{- end -}}
+    {{- template "render-sidebar-items" (dict "items" .items "root" $root "current" $.current "versionPrefix" $.versionPrefix "depth" 0) -}}
+  {{- end -}}
+{{- end -}}
+
+{{- define "render-sidebar-items" -}}
+  {{- $root := .root -}}
+  {{- $current := .current -}}
+  {{- $depth := .depth -}}
+  {{- $versionPrefix := .versionPrefix -}}
+  {{- if le $depth 3 -}}
+  <ul class="sidebar-list sidebar-list-depth-{{ $depth }}">
+    {{- range .items -}}
+      {{- $item := . -}}
+      {{- $page := $root -}}
+      {{- if ne $item.page "." -}}{{- $page = site.GetPage (printf "%s/%s" $root.Path $item.page) -}}{{- end -}}
+      {{- if not $page -}}
+        {{- warnf "sidebar: page %q not found under %s" $item.page $root.Path -}}
+        {{- continue -}}
+      {{- end -}}
+      {{- $label := $item.title | default $page.LinkTitle -}}
+      {{- $href := $page.RelPermalink -}}
+      {{- with $item.anchor -}}{{- $href = printf "%s#%s" $href . -}}{{- end -}}
+      {{- $isActive := and (not $item.anchor) (eq $page.RelPermalink $current.RelPermalink) -}}
+
+      {{- /* Expanded when the current page is this entry's page, sits below it
+             (the root itself excluded, since every page sits below that), or
+             is one of its listed entries or below one. */ -}}
+      {{- $isExpanded := $isActive -}}
+      {{- if and (not $item.anchor) (ne $page $root) ($current.IsDescendant $page) -}}
+        {{- /* ...unless the way down passes a sidebarHidden page, or a page this
+               entry hides, which another entry lists instead. */ -}}
+        {{- $viaHidden := $current.Params.sidebarHidden -}}
+        {{- range $item.hide -}}
+          {{- with site.GetPage (printf "%s/%s" $root.Path .) -}}
+            {{- if strings.HasPrefix $current.RelPermalink .RelPermalink -}}{{- $viaHidden = true -}}{{- end -}}
+          {{- end -}}
+        {{- end -}}
+        {{- range $current.Ancestors -}}
+          {{- if eq . $page -}}{{- break -}}{{- end -}}
+          {{- if .Params.sidebarHidden -}}{{- $viaHidden = true -}}{{- end -}}
+        {{- end -}}
+        {{- if not $viaHidden -}}{{- $isExpanded = true -}}{{- end -}}
+      {{- end -}}
+      {{- /* Listed entries, and one more level down for categories. A
+             category's own page is skipped: it is the page the category links
+             into, not one of its entries. */ -}}
+      {{- range $item.items -}}
+        {{- $entries := slice . -}}
+        {{- if .anchor -}}{{- $entries = .items | default slice -}}{{- end -}}
+        {{- range $entries -}}
+          {{- with site.GetPage (printf "%s/%s" $root.Path .page) -}}
+            {{- if or (eq .RelPermalink $current.RelPermalink) ($current.IsDescendant .) -}}{{- $isExpanded = true -}}{{- end -}}
+          {{- end -}}
+        {{- end -}}
+      {{- end -}}
+
+      {{- $hide := slice -}}
+      {{- range $item.hide -}}
+        {{- with site.GetPage (printf "%s/%s" $root.Path .) -}}{{- $hide = $hide | append .RelPermalink -}}{{- end -}}
+      {{- end -}}
+      {{- $hasChildren := gt (len ($item.items | default slice)) 0 -}}
+      {{- if and $item.tree (not $hasChildren) -}}
+        {{- range $page.Pages -}}
+          {{- if and (ne .Params.sidebarHidden true) (not (in $hide .RelPermalink)) -}}{{- $hasChildren = true -}}{{- end -}}
+        {{- end -}}
+      {{- end -}}
+
+      <li class="hx:relative"{{ if $hasChildren }} data-sidebar-item data-expanded="{{ $isExpanded }}"{{ end }}>
+        <div class="sidebar-link-wrapper">
+          <a href="{{ $href }}"
+             class="sidebar-link{{ if $item.anchor }} sidebar-category{{ end }}{{ if $isActive }} sidebar-active-item{{ end }}"
+             {{ if $isActive }}aria-current="page"{{ end }}>
+            <span class="hx:flex-1">{{ $label }}</span>
+          </a>
+          {{- if $hasChildren -}}
+            <button type="button" class="sidebar-toggle"
+                    aria-label="Toggle {{ $label }} subsection"
+                    aria-expanded="{{ $isExpanded }}">
+              <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+          {{- end -}}
+        </div>
+        {{- if $hasChildren -}}
+          <div class="sidebar-children"{{ if not $isExpanded }} hidden{{ end }}>
+            {{- if $item.items -}}
+              {{- template "render-sidebar-items" (dict "items" $item.items "root" $root "current" $current "versionPrefix" $versionPrefix "depth" (add $depth 1)) -}}
+            {{- else -}}
+              {{- template "render-sidebar-tree" (dict "page" $page "current" $current "versionPrefix" $versionPrefix "depth" (add $depth 1) "hide" $hide) -}}
+            {{- end -}}
+          </div>
+        {{- end -}}
+      </li>
+    {{- end -}}
+  </ul>
   {{- end -}}
 {{- end -}}

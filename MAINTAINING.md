@@ -242,10 +242,10 @@ which is useful when deciding where a new shortcode belongs.
 
 | Group | Shortcodes |
 |---|---|
-| `ui-components` | `alert`, `callout`, `card`, `cards`, `checklist`, `details`, `gloss`, `prism`, `render`, `table`, `tabs` |
+| `ui-components` | `alert`, `callout`, `card`, `cards`, `checklist`, `details`, `gloss`, `landing-hero`, `landing-split`, `panel`, `prism`, `render`, `table`, `tabs`, `tile`, `tile-grid`, `tutorial-banner` |
 | `gating` | `conditional-text`, `downstream`, `upstream`, `version` |
 | `reuse-versioning` | `rebase`, `reuse`, `reuse-append`, `reuse-image`, `reuse-image-dark`, `reuse-image-light`, `version-cards` |
-| `external-content` | `github`, `github-table`, `github-yaml`, `openapi`, `readfile` |
+| `external-content` | `github`, `github-table`, `github-yaml`, `latest-release`, `openapi`, `readfile`, `release-changelog` |
 | `links` | `link`, `link-hextra`, `redirect` |
 
 ## Writing a header

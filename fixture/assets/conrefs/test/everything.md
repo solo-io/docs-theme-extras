@@ -530,6 +530,37 @@ the path alone otherwise:
 - Already the single page, unchanged: [MARKER_CELREF_AGW_PLAIN]({{< link-hextra path="/reference/cel/#functions-policy-all" version="v2" product="agentgateway" >}})
 - No agentgateway signal, left untouched: [MARKER_CELREF_OSS]({{< link-hextra path="/reference/cel/variables/#functions-policy-all" version="v2" >}})
 
+## Landing and guide components
+
+The landing and guide components that kagent-oss-website first shipped as its own layouts: `tutorial-banner`, `landing-hero`, `landing-split`, `tile-grid` with `tile`, `panel`, `latest-release` and `release-changelog`. The banner and the hero pass `replace-title="false"` here, because by default each carries the page's h1 and hides the theme's own title row, which this page's other specs read.
+
+{{< tutorial-banner replace-title="false" title="MARKER_TUTORIAL_BANNER" text="A banner with a call to action and a flow." cta="Read the rebased page" page="rebased" anchor="top" flow="Install::CLI or Helm|Configure|Verify::one command" >}}
+
+{{< tutorial-banner replace-title="false" title="MARKER_TUTORIAL_BANNER_LOGO" art="logo" badge-image="img/split-figure.svg" badge-text="Badge" >}}
+
+{{< landing-hero replace-title="false" title="MARKER_LANDING_HERO" ui-nav="Dashboard|Agents|Models" ui-product="Fixture" ui-text="Overview." ui-tiles="Agents::42::42 ready|Models::6" >}}
+
+{{< landing-split figure="fixture/split-figure.html" >}}
+MARKER_LANDING_SPLIT text in **Markdown**, with a [link](https://example.com).
+{{< /landing-split >}}
+
+{{< landing-split image="img/split-figure.svg" alt="Fixture image" >}}
+MARKER_LANDING_SPLIT_IMAGE text.
+{{< /landing-split >}}
+
+{{< tile-grid cols="2" >}}
+  {{< tile title="MARKER_TILE_IMAGE" page="rebased" image="img/tile-sample.png" text="A tile with a picture." note="5 minutes" >}}
+  {{< tile title="MARKER_TILE_TEXT" page="rebased" text="A tile without one." >}}
+{{< /tile-grid >}}
+
+{{% panel title="Panel fixture" id="panel-fixture" %}}
+MARKER_PANEL body in **Markdown**.
+{{% /panel %}}
+
+{{< latest-release notes="rebased" changelog="rebased" >}}
+
+{{% release-changelog limit="1" %}}
+
 ## Lists (3-level ordered and unordered)
 
 ### Ordered (3 levels)

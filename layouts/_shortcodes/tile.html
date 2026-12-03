@@ -1,0 +1,39 @@
+{{- /*
+  Shortcode: tile
+  Summary: One picture tile of a tile-grid; the whole tile links to a page.
+  Group: ui-components
+  CallForm: angle
+  Overrides: none
+
+  Parameters:
+    - title | string | yes | — | Tile title.
+    - page | path | yes | — | Target page, resolved with the calling page's GetPage, so it may be relative to that page or site-absolute. The build fails when the page does not exist.
+    - text | string | no | — | One line about what the reader gets.
+    - note | string | no | — | Small line at the foot of the tile, such as a duration.
+    - image | path | no | — | Image under assets/, shown at the top and cropped to 600x250 from the top edge. Skipped when the file is missing.
+
+  Example: code-only
+
+  Notes:
+    Call it inside `tile-grid`; see that shortcode for a rendered example.
+    The image goes through Hugo image processing (Fill, WebP, quality 82), so
+    a large screenshot is fine. A tile with no image renders as a text tile.
+*/ -}}
+{{- $target := .Page.GetPage (.Get "page") -}}
+{{- if not $target -}}
+  {{- errorf "tile: page %q not found, called from %s" (.Get "page") .Position -}}
+{{- else -}}
+<a class="tile" href="{{ $target.RelPermalink }}">
+  {{- with .Get "image" -}}
+    {{- with resources.Get . -}}
+      {{- $img := .Fill "600x250 Top webp q82" -}}
+      <img class="tile-image" src="{{ $img.RelPermalink }}" width="{{ $img.Width }}" height="{{ $img.Height }}" alt="{{ $.Get "title" | default $target.LinkTitle }}" aria-hidden="true" loading="lazy" />
+    {{- end -}}
+  {{- end -}}
+  <span class="tile-body">
+    <span class="tile-title">{{ .Get "title" }}</span>
+    {{- with .Get "text" }}<span class="tile-text">{{ . }}</span>{{ end -}}
+    {{- with .Get "note" }}<span class="tile-note">{{ . }}</span>{{ end -}}
+  </span>
+</a>
+{{- end -}}
