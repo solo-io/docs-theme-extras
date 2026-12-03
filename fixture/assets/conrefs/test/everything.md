@@ -1463,3 +1463,11 @@ The card shortcode takes an optional `image` named argument. An author can write
 {{< card link="../rebased/" title="MARKER_CARD_IMAGE_HTTP External URL" subtitle="image is an absolute external URL; passed through verbatim." image="https://avatars.githubusercontent.com/u/26319377?v=4" >}}
 {{< /cards >}}
 
+
+### Videos from the assets directory
+
+The video shortcode plays a short, silent recording. The first call names only `src` and `title`, so the poster comes from the `.jpg` beside the file, and the `main` version has its own recording at `video/main/demo.mp4`. The second call has no poster file and sets a caption, a width, and `loop`. The test asserts the player markup, that each published file exists, and that the Markdown twin carries a link to the video.
+
+{{< video src="video/demo.mp4" title="MARKER_VIDEO_DEFAULT A short demo recording" >}}
+
+{{< video src="video/noposter.mp4" title="MARKER_VIDEO_NOPOSTER A recording with no poster" caption="MARKER_VIDEO_CAPTION with **bold** text" width="480px" loop="true" >}}

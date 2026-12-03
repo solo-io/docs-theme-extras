@@ -24,6 +24,15 @@ deliberately, one PR at a time. Never use floating refs in production hugo confi
 
 ---
 
+## [Unreleased]
+
+
+### Add — `video` shortcode for short screen recordings (`layouts/_shortcodes/video.html`)
+
+Guides are getting a short, silent recording at the top: a click-through of the UI, or a run of the commands. The docs hub records these from its built pages, and there was no way to put one on a page. Raw `<video>` HTML in content does not go through the asset pipeline, so the file is not published and the tag points at a 404, and each author would pick different player settings. `{{< video src="video/<product>/<name>.mp4" title="…" >}}` resolves `src` under `assets/` through `utils/resolve-versioned-image.html`, so a version tree can carry its own recording the same way it carries its own screenshot. The player is muted, has controls, and never plays by itself, because a recording that moves without being asked pulls attention from the steps beside it and is a problem for readers who are sensitive to motion. The poster defaults to the `.jpg` beside the video, and with a poster the player uses `preload="none"`, so a reader who watches nothing downloads one small image. The player wraps a plain link to the file, which a browser that cannot play the file shows, and which becomes a `[Video: title](url)` line in the page's Markdown twin, so an agent that reads the `.md` learns that the video exists. A `src` that does not resolve renders nothing and logs a build warning. Optional `poster`, `caption`, `width`, and `loop`. A new shortcode, so a Minor change; a consumer that does not call it sees no difference. No production page uses it yet: the first is planned for the docs hub agentgateway standalone quickstart once this release is pinned there. Verified with `tests/video-shortcode.spec.ts` on the OSS and enterprise fixture builds (player attributes, the default poster, the `main` version override, published files, and the Markdown twin), the `static` and `content` projects on the OSS fixture, and a docs hub agentgateway build against this working tree, where the video played on `/agentgateway/standalone/latest/documentation/quickstart/non-agentic-http/` in Chromium.
+
+---
+
 ## [0.6.1] — 2026-12-01
 
 
