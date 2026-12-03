@@ -18,8 +18,7 @@
 
   Notes:
     For the short recordings that open a guide: a click-through of the UI or a
-    run of the commands. The videos have no sound, so the player is muted and
-    has no volume control to explain.
+    run of the commands. The videos have no sound, so the player starts muted.
 
     ```
     {{< video src="agentgateway/quickstart-http-ui.mp4" title="Add a gateway and a route in the UI" >}}
@@ -63,7 +62,8 @@
     the page's version slug when the slug is a number. For a slug such as
     `latest`, it comes from `releaseVersion` on the slug's `params.versions`
     entry. A slug with no number behind it, such as `main`, is the folder name
-    as it is, and a page with no version uses `<baseURL>/<src>`.
+    as it is. A page with no version uses `<baseURL>/<src>`, and so does every
+    page of a site that has sections but no versions.
 
     There is no shared folder that every version falls back to, on purpose.
     The current version is recorded again and again, and a page of an old
@@ -79,7 +79,8 @@
     no player and leaves an HTML comment in its place. The list is a JSON file,
     `{"videos": ["2026.12/quickstart-http-ui.mp4"]}`, with paths relative to
     `baseURL`, version folder included. The docs video recorder publishes one as `index.json`. With no
-    index, or one that cannot be read, every video is taken to be on the host.
+    index, or one that cannot be read or is not in that form, every video is
+    taken to be on the host and the build logs one warning.
 
     ### Light and dark recordings
 
@@ -91,26 +92,13 @@
     to name a dark recording that does not follow the pattern.
 
     With a pair, the page has two players and CSS shows the one that matches
-    the reader's theme, the same as `reuse-image` with `srcDark`. Neither
-    downloads its video until the reader presses play. With one recording, the
-    same player shows in both themes.
+    the reader's theme, the same as `reuse-image` with `srcDark`. With a
+    poster, neither downloads its video until the reader presses play. With one
+    recording, the same player shows in both themes.
 
     A hosted video itself is not fetched or checked at build time. The poster defaults
     to the same URL with a `.jpg` extension, which is the file the docs video
     recorder writes beside every recording.
-
-    ### A video shows once on a page
-
-    When a page calls the same video more than once, the first call shows the
-    player and each later call renders an HTML comment in its place. Calls are
-    the same video when they resolve to the same file, whatever their `title`.
-
-    The case this covers: a page names a video above content that it reuses
-    from another site, and the reused content later gains a call for the same
-    video. Without the rule, the page would show two identical players from
-    the day the other site merged its change. With the rule, the page keeps
-    its one player, at the place of the first call, until the page's own call
-    is removed and the one in the reused content takes over.
 
     ### The video never plays by itself
 
@@ -130,12 +118,22 @@
     ### Where a video cannot play
 
     The player wraps a plain link to the file, with `title` as its text. A
-    browser that cannot play the file shows the link, and the Markdown twin of
+    browser with no video support shows the link, and the Markdown twin of
     the page carries the link in place of the player, so an agent that reads
     the `.md` still learns that the video exists and where it is.
 
     A `src` that matches none of the three renders nothing and logs a build
-    warning that names the page.
+    warning that names the page. So does a call with no `src`, or a `src` with
+    no file extension. A call with no `title`, a `width` that is not a CSS
+    length, and a `poster` that is not under `assets/` each log a warning and
+    still show the player.
+
+    ### The same video twice on a page
+
+    Every call shows a player, so two calls for one video show it twice. This
+    matters for content that two sites share: when a page names a video above
+    steps that it reuses, and the reused steps later gain a call for the same
+    video, remove the page's own call.
 
     In a `translation` build the call is replaced by a placeholder that
     restores to the source `video` form, so the snapshot keeps the shortcode.
@@ -153,13 +151,35 @@
   {{- .Page.Store.Set "transReg" $reg -}}
   {{- printf "<p>%s</p>" $ph | safeHTML -}}
 {{- else -}}
-{{- $src := .Get "src" -}}
+{{- $where := "" -}}
+{{- with .Page.File }}{{ $where = .Path }}{{ else }}{{ $where = .Page.RelPermalink }}{{ end -}}
+{{- $src := "" -}}
+{{- if .IsNamedParams }}{{ $src = .Get "src" | default "" | string }}{{ end -}}
 {{- $srcDark := .Get "srcDark" | default "" -}}
 {{- $title := .Get "title" | default "" -}}
 {{- $caption := .Get "caption" | default "" -}}
-{{- $width := .Get "width" | default "100%" -}}
-{{- $loop := eq (.Get "loop") "true" -}}
+{{- $width := .Get "width" | default "100%" | string -}}
+{{- /* loop=true without quotes arrives as a bool, loop="true" as a string. */ -}}
+{{- $loop := eq (printf "%v" (.Get "loop")) "true" -}}
 {{- $posterArg := .Get "poster" | default "" -}}
+{{- /* A full URL: a scheme in any case, or the protocol-relative form. */ -}}
+{{- $isURL := `(?i)^(https?:)?//` -}}
+{{- /* Problems with the call itself. Each one names the page, because the call
+     may sit in a file that many pages reuse. */ -}}
+{{- $usable := true -}}
+{{- if not (findRE `\.[A-Za-z0-9]+([?#].*)?$` $src) -}}
+  {{- /* No src, or a name with no extension. Without this check a name such as
+       "video" matches the assets/video/ folder and the build fails on it. */ -}}
+  {{- warnf "video shortcode: src %q is not a video file name, so nothing is shown. Name a file with an extension, such as src=\"name.mp4\" (page %s)" $src $where -}}
+  {{- $usable = false -}}
+{{- end -}}
+{{- if and $usable (not $title) -}}
+  {{- warnf "video shortcode: %q has no title. The title is what a screen reader says for the player, and the link text where the video cannot play (page %s)" $src $where -}}
+{{- end -}}
+{{- if not (findRE `^[0-9.]+(px|%|rem|em|vw|ch)$` $width) -}}
+  {{- warnf "video shortcode: width %q is not a CSS length such as 480px or 80%%, so 100%% is used (page %s)" $width $where -}}
+  {{- $width = "100%" -}}
+{{- end -}}
 {{- $base := "" -}}
 {{- with site.Params.videos }}{{ with .baseURL }}{{ $base = strings.TrimSuffix "/" . }}{{ end }}{{ end -}}
 
@@ -172,7 +192,7 @@
 {{- with site.Params.videos -}}
   {{- with .index -}}
     {{- $index := "" -}}
-    {{- if findRE `^https?://` . -}}
+    {{- if findRE $isURL . -}}
       {{- /* The key changes every hour, so a cached copy of the list is at
            most an hour old on a machine that keeps Hugo's resource cache. */ -}}
       {{- $got := partial "utils/get-remote.html" (dict "url" . "opts" (dict "key" (printf "%s-%s" . (now.Format "2006-01-02T15")))) -}}
@@ -181,8 +201,22 @@
       {{- with resources.Get . }}{{ $index = . }}{{ else }}{{ warnidf "extras-video-index-unavailable" "video shortcode: params.videos.index %q is not under assets/, so every video is taken to be on the host." . }}{{ end -}}
     {{- end -}}
     {{- with $index -}}
-      {{- $haveIndex = true -}}
-      {{- $names = (. | transform.Unmarshal).videos | default slice -}}
+      {{- /* A list that cannot be parsed, or that is not {"videos": [...]},
+           counts as a list that cannot be read. It must not fail the build,
+           and it must not hide every video. */ -}}
+      {{- $parsed := try (. | transform.Unmarshal) -}}
+      {{- $list := false -}}
+      {{- if and (not $parsed.Err) (reflect.IsMap $parsed.Value) -}}
+        {{- with index $parsed.Value "videos" }}{{ if reflect.IsSlice . }}{{ $list = . }}{{ end }}{{ end -}}
+        {{- /* An empty list is a real answer: the host has no recordings yet. */ -}}
+        {{- if and (not $list) (isset $parsed.Value "videos") (reflect.IsSlice (index $parsed.Value "videos")) }}{{ $list = slice }}{{ end -}}
+      {{- end -}}
+      {{- if reflect.IsSlice $list -}}
+        {{- $haveIndex = true -}}
+        {{- $names = $list -}}
+      {{- else -}}
+        {{- warnidf "extras-video-index-unavailable" "video shortcode: params.videos.index is not JSON of the form {\"videos\": [...]}, so every video is taken to be on the host." -}}
+      {{- end -}}
     {{- end -}}
   {{- end -}}
 {{- end -}}
@@ -195,7 +229,7 @@
 {{- $wanted := slice (dict "src" $src "auto" false) -}}
 {{- if $srcDark -}}
   {{- $wanted = $wanted | append (dict "src" $srcDark "auto" false) -}}
-{{- else if not (findRE `^https?://` $src) -}}
+{{- else if not (findRE $isURL $src) -}}
   {{- $wanted = $wanted | append (dict "src" (replaceRE `(\.[^./]+)$` "-dark$1" $src) "auto" true) -}}
 {{- end -}}
 {{- $players := slice -}}
@@ -211,9 +245,18 @@
 {{- $versionFolder := $pageVersion -}}
 {{- $number := $pageVersion -}}
 {{- if not (findRE `^v?\d+\.\d+` $pageVersion) -}}
+  {{- /* A name that is not a number is a version only when params.versions
+       lists it. On a site with no versions, the first folder of the page's
+       address is a section of the docs, and a section has no folder on the
+       host. */ -}}
+  {{- $known := false -}}
   {{- range site.Params.versions -}}
-    {{- if and (eq (string .version) $pageVersion) .releaseVersion }}{{ $number = string .releaseVersion }}{{ end -}}
+    {{- if or (eq (string .version) $pageVersion) (eq (string .linkVersion) $pageVersion) -}}
+      {{- $known = true -}}
+      {{- with .releaseVersion }}{{ $number = string . }}{{ end -}}
+    {{- end -}}
   {{- end -}}
+  {{- if not $known }}{{ $versionFolder = "" }}{{ $number = "" }}{{ end -}}
 {{- end -}}
 {{- with findRESubmatch `^v?(\d+)\.(\d+)` $number 1 -}}
   {{- $versionFolder = printf "%s.%s" (index (index . 0) 1) (index (index . 0) 2) -}}
@@ -223,7 +266,8 @@
   {{- $poster := "" -}}
   {{- $hosted := false -}}
   {{- $assetSrc := "" -}}
-  {{- if findRE `^https?://` $want.src -}}
+  {{- if not $usable -}}
+  {{- else if findRE $isURL $want.src -}}
     {{- $url = $want.src -}}
     {{- $hosted = true -}}
   {{- else -}}
@@ -262,10 +306,12 @@
        a hosted video that sibling is assumed, because nothing is fetched at
        build time; for an asset it is used only when the file exists. */ -}}
   {{- if $url -}}
-    {{- if and (eq $i 0) (findRE `^https?://` $posterArg) -}}
+    {{- if and (eq $i 0) (findRE $isURL $posterArg) -}}
       {{- $poster = $posterArg -}}
     {{- else if and (eq $i 0) $posterArg -}}
-      {{- with partial "utils/resolve-versioned-image.html" (dict "ctx" $ "src" $posterArg) }}{{ $poster = .RelPermalink }}{{ end -}}
+      {{- with partial "utils/resolve-versioned-image.html" (dict "ctx" $ "src" $posterArg) }}{{ $poster = .RelPermalink }}{{ else }}{{ warnf "video shortcode: poster %q is not under assets/, so the default poster is used (page %s)" $posterArg $where }}{{ end -}}
+    {{- end -}}
+    {{- if $poster -}}
     {{- else if $hosted -}}
       {{- $poster = replaceRE `\.[^./]+$` ".jpg" $url -}}
     {{- else -}}
@@ -278,33 +324,12 @@
 {{- $dark := dict "url" "" -}}
 {{- if gt (len $players) 1 }}{{ $dark = index $players 1 }}{{ end -}}
 
-{{- /* A video shows once per page. A page that names a video and also reuses
-     content that names the same video would otherwise show two identical
-     players, with nobody on that page's side having changed anything. The
-     first call on the page wins. The record holds which call that was, so a
-     page whose content is rendered more than once gives the same answer every
-     time. A call is told apart by its ordinal and position. Two calls in two
-     separately reused files can share both, and then both show: the rule
-     errs toward showing a video twice, never toward hiding it. */ -}}
-{{- $duplicate := false -}}
-{{- with $light.url -}}
-  {{- $me := printf "%d %s" $.Ordinal $.Position -}}
-  {{- $first := index ($.Page.Store.Get "extrasVideosShown" | default dict) . -}}
-  {{- if not $first -}}
-    {{- $.Page.Store.SetInMap "extrasVideosShown" . $me -}}
-  {{- else if ne $first $me -}}
-    {{- $duplicate = true -}}
-  {{- end -}}
-{{- end -}}
-
 {{- if $notOnHost -}}
   {{- /* Not a warning: this is the expected state while one site has a
        recording and another does not. The comment makes it findable. */ -}}
   {{- printf "<!-- video %q is not on this site's videos host%s -->" $src (cond (ne $versionFolder "") (printf " in %q" $versionFolder) "") | safeHTML -}}
-{{- else if $duplicate -}}
-  {{- printf "<!-- video %q is already on this page, so this call shows no second player -->" $src | safeHTML -}}
 {{- else if not $light.url -}}
-  {{- warnf "video shortcode: %q is not a URL, is not under assets/, and the site sets no params.videos.baseURL (page %s)" $src .Page.File.Path -}}
+  {{- if $usable }}{{ warnf "video shortcode: %q is not a URL, is not under assets/, and the site sets no params.videos.baseURL (page %s)" $src $where }}{{ end -}}
 {{- else -}}
   {{- /* With a dark recording, the light player goes in .toggle-dark (shown in
        light mode) and the dark one in .toggle-light, the same classes as
@@ -317,7 +342,7 @@
       {{- if $paired }}<div class="{{ cond (eq $i 0) "toggle-dark" "toggle-light" }}">{{ end -}}
 <figure class="docs-video" style="margin: 1.5rem 0; text-align: center;">
   <video controls muted playsinline{{ if $loop }} loop{{ end }} preload="{{ if $player.poster }}none{{ else }}metadata{{ end }}"{{ with $player.poster }} poster="{{ . }}"{{ end }} aria-label="{{ $title }}" style="width: {{ $width | safeCSS }}; max-width: 100%; height: auto; border-radius: 0.5rem; border: 1px solid rgba(128, 128, 128, 0.3);">
-    <source src="{{ $player.url }}" type="video/mp4">
+    <source src="{{ $player.url }}"{{ with index (dict "mp4" "video/mp4" "m4v" "video/mp4" "webm" "video/webm") (lower (strings.TrimPrefix "." (path.Ext (index (split $player.url "?") 0)))) }} type="{{ . }}"{{ end }}>
     {{- if eq $i 0 }}
     <a href="{{ $player.url }}">Video: {{ $title }}</a>
     {{- end }}

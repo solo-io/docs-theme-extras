@@ -31,8 +31,7 @@ Either call form works, and both produce identical HTML.
 ## Notes
 
 For the short recordings that open a guide: a click-through of the UI or a
-run of the commands. The videos have no sound, so the player is muted and
-has no volume control to explain.
+run of the commands. The videos have no sound, so the player starts muted.
 
 ```
 {{</* video src="agentgateway/quickstart-http-ui.mp4" title="Add a gateway and a route in the UI" */>}}
@@ -76,7 +75,8 @@ its recordings and a new line starts a new folder. The number comes from
 the page's version slug when the slug is a number. For a slug such as
 `latest`, it comes from `releaseVersion` on the slug's `params.versions`
 entry. A slug with no number behind it, such as `main`, is the folder name
-as it is, and a page with no version uses `<baseURL>/<src>`.
+as it is. A page with no version uses `<baseURL>/<src>`, and so does every
+page of a site that has sections but no versions.
 
 There is no shared folder that every version falls back to, on purpose.
 The current version is recorded again and again, and a page of an old
@@ -92,7 +92,8 @@ URL or a path under `assets/`, and a video that is not on the list renders
 no player and leaves an HTML comment in its place. The list is a JSON file,
 `{"videos": ["2026.12/quickstart-http-ui.mp4"]}`, with paths relative to
 `baseURL`, version folder included. The docs video recorder publishes one as `index.json`. With no
-index, or one that cannot be read, every video is taken to be on the host.
+index, or one that cannot be read or is not in that form, every video is
+taken to be on the host and the build logs one warning.
 
 ### Light and dark recordings
 
@@ -104,26 +105,13 @@ exists under `assets/`, or when the site's index lists it. Pass `srcDark`
 to name a dark recording that does not follow the pattern.
 
 With a pair, the page has two players and CSS shows the one that matches
-the reader's theme, the same as `reuse-image` with `srcDark`. Neither
-downloads its video until the reader presses play. With one recording, the
-same player shows in both themes.
+the reader's theme, the same as `reuse-image` with `srcDark`. With a
+poster, neither downloads its video until the reader presses play. With one
+recording, the same player shows in both themes.
 
 A hosted video itself is not fetched or checked at build time. The poster defaults
 to the same URL with a `.jpg` extension, which is the file the docs video
 recorder writes beside every recording.
-
-### A video shows once on a page
-
-When a page calls the same video more than once, the first call shows the
-player and each later call renders an HTML comment in its place. Calls are
-the same video when they resolve to the same file, whatever their `title`.
-
-The case this covers: a page names a video above content that it reuses
-from another site, and the reused content later gains a call for the same
-video. Without the rule, the page would show two identical players from
-the day the other site merged its change. With the rule, the page keeps
-its one player, at the place of the first call, until the page's own call
-is removed and the one in the reused content takes over.
 
 ### The video never plays by itself
 
@@ -143,12 +131,22 @@ video.
 ### Where a video cannot play
 
 The player wraps a plain link to the file, with `title` as its text. A
-browser that cannot play the file shows the link, and the Markdown twin of
+browser with no video support shows the link, and the Markdown twin of
 the page carries the link in place of the player, so an agent that reads
 the `.md` still learns that the video exists and where it is.
 
 A `src` that matches none of the three renders nothing and logs a build
-warning that names the page.
+warning that names the page. So does a call with no `src`, or a `src` with
+no file extension. A call with no `title`, a `width` that is not a CSS
+length, and a `poster` that is not under `assets/` each log a warning and
+still show the player.
+
+### The same video twice on a page
+
+Every call shows a player, so two calls for one video show it twice. This
+matters for content that two sites share: when a page names a video above
+steps that it reuses, and the reused steps later gain a call for the same
+video, remove the page's own call.
 
 In a `translation` build the call is replaced by a placeholder that
 restores to the source `video` form, so the snapshot keeps the shortcode.
