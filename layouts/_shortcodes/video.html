@@ -99,6 +99,19 @@
     to the same URL with a `.jpg` extension, which is the file the docs video
     recorder writes beside every recording.
 
+    ### A video shows once on a page
+
+    When a page calls the same video more than once, the first call shows the
+    player and each later call renders an HTML comment in its place. Calls are
+    the same video when they resolve to the same file, whatever their `title`.
+
+    The case this covers: a page names a video above content that it reuses
+    from another site, and the reused content later gains a call for the same
+    video. Without the rule, the page would show two identical players from
+    the day the other site merged its change. With the rule, the page keeps
+    its one player, at the place of the first call, until the page's own call
+    is removed and the one in the reused content takes over.
+
     ### The video never plays by itself
 
     The reader starts it with the player controls. A recording that moves
@@ -265,10 +278,31 @@
 {{- $dark := dict "url" "" -}}
 {{- if gt (len $players) 1 }}{{ $dark = index $players 1 }}{{ end -}}
 
+{{- /* A video shows once per page. A page that names a video and also reuses
+     content that names the same video would otherwise show two identical
+     players, with nobody on that page's side having changed anything. The
+     first call on the page wins. The record holds which call that was, so a
+     page whose content is rendered more than once gives the same answer every
+     time. A call is told apart by its ordinal and position. Two calls in two
+     separately reused files can share both, and then both show: the rule
+     errs toward showing a video twice, never toward hiding it. */ -}}
+{{- $duplicate := false -}}
+{{- with $light.url -}}
+  {{- $me := printf "%d %s" $.Ordinal $.Position -}}
+  {{- $first := index ($.Page.Store.Get "extrasVideosShown" | default dict) . -}}
+  {{- if not $first -}}
+    {{- $.Page.Store.SetInMap "extrasVideosShown" . $me -}}
+  {{- else if ne $first $me -}}
+    {{- $duplicate = true -}}
+  {{- end -}}
+{{- end -}}
+
 {{- if $notOnHost -}}
   {{- /* Not a warning: this is the expected state while one site has a
        recording and another does not. The comment makes it findable. */ -}}
   {{- printf "<!-- video %q is not on this site's videos host%s -->" $src (cond (ne $versionFolder "") (printf " in %q" $versionFolder) "") | safeHTML -}}
+{{- else if $duplicate -}}
+  {{- printf "<!-- video %q is already on this page, so this call shows no second player -->" $src | safeHTML -}}
 {{- else if not $light.url -}}
   {{- warnf "video shortcode: %q is not a URL, is not under assets/, and the site sets no params.videos.baseURL (page %s)" $src .Page.File.Path -}}
 {{- else -}}

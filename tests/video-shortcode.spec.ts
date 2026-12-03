@@ -1,14 +1,14 @@
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
-import { readFixture, TEST_PAGES } from "./helpers/fixture";
+import { readFixture, TEST_PAGES, TEST_PRODUCT_ROOT } from "./helpers/fixture";
 import { target } from "./helpers/target";
 
 // The video shortcode (layouts/_shortcodes/video.html): a short, silent screen
 // recording that opens a guide.
 //
 // The fixture's "Videos from the assets directory" section
-// (assets/conrefs/test/everything.md) has eight calls, each tagged in `title`:
+// (assets/conrefs/test/everything.md) has nine calls, most tagged in `title`:
 //   MARKER_VIDEO_DEFAULT   src + title only. The poster comes from the .jpg
 //                          beside the file, and `main` ships its own recording
 //                          at video/main/demo.mp4 (the versioned override).
@@ -22,6 +22,7 @@ import { target } from "./helpers/target";
 //   (no marker)            hosted/not-recorded.mp4, which the host's index does not
 //                          list, so no player renders.
 //   MARKER_VIDEO_URL       a full URL, with an explicit poster from assets/.
+//   (no marker)            video/demo.mp4 a second time, which renders no second player.
 //
 // A src that does not exist renders nothing and logs a build warning. That case
 // has no fixture call, because the warning would fail hugo-warnings.spec.ts.
@@ -55,10 +56,27 @@ const published = (url: string) => fs.existsSync(path.join(target.builtRoot, url
 const FOLDER: Record<string, string> = { v1: "1.9", v2: "v2", main: "main" };
 
 const pages = TEST_PAGES.filter((p) => /everything\/?$/.test(p.urlPath) && p.version);
+// A page that calls hosted/demo.mp4 itself (MARKER_VIDEO_WRAPPER), above reused content
+// that calls it again (MARKER_VIDEO_REUSED). Built in v2 only, and read by direct path.
+const ONCE_PAGE = path.join(TEST_PRODUCT_ROOT, "v2/video-once/index.html");
 
 test.describe("video shortcode", () => {
   test("the fixture has everything pages to check", () => {
     expect(pages.length).toBeGreaterThan(0);
+  });
+
+  // The case the once-per-page rule exists for: a page names a video, and the content it
+  // reuses names the same video. The page's own call comes first, so it is the one that shows.
+  test("a video named by the page and by its reused content shows once", () => {
+    test.skip(!fs.existsSync(ONCE_PAGE), "this build has no v2/video-once page");
+    const html = readFixture(ONCE_PAGE);
+    const players = [...html.matchAll(/<source[^>]*src="?([^"\s>]+)/g)].map((m) => m[1]);
+    expect(players.filter((u) => u === "https://videos.example.test/docs/v2/hosted/demo.mp4").length, "players for the video").toBe(1);
+    expect(videos(html).get("MARKER_VIDEO_WRAPPER"), "the page's own call must show").toBeTruthy();
+    expect(html).not.toContain("MARKER_VIDEO_REUSED");
+    expect(html).toContain("<!-- video \"hosted/demo.mp4\" is already on this page, so this call shows no second player -->");
+    // A different video in the same reused content is not affected.
+    expect(videos(html).get("MARKER_VIDEO_OTHER"), "an unrelated video must still show").toBeTruthy();
   });
 
   for (const page of pages) {
@@ -115,10 +133,10 @@ test.describe("video shortcode", () => {
       });
 
       test("a file under assets/video/ wins over the videos host", () => {
-        // src="noposter.mp4" is not an asset as written, but assets/video/noposter.mp4 is.
+        // src="local.mp4" is not an asset as written, but assets/video/local.mp4 is.
         const v = found().get("MARKER_VIDEO_LOCAL");
         expect(v, "player not rendered").toBeTruthy();
-        expect(v!.src).toMatch(/video\/noposter\.mp4$/);
+        expect(v!.src).toMatch(/video\/local\.mp4$/);
         expect(v!.src).not.toContain("videos.example.test");
         expect(published(v!.src), `video not published: ${v!.src}`).toBe(true);
       });
@@ -176,6 +194,14 @@ test.describe("video shortcode", () => {
         expect(html).not.toMatch(/(?:src|href|poster)="?[^"\s>]*hosted\/not-recorded\./);
         expect(html).not.toContain("A recording that this site has not made");
         expect(html).toContain(`<!-- video "hosted/not-recorded.mp4" is not on this site's videos host in "${FOLDER[page.version!]}" -->`);
+      });
+
+      test("a second call for the same video on the page shows no second player", () => {
+        // The fixture's last call repeats video/demo.mp4 under another title.
+        const html = readFixture(page.filePath);
+        expect(html).not.toContain("A second call for the first recording");
+        expect(html).toContain("<!-- video \"video/demo.mp4\" is already on this page, so this call shows no second player -->");
+        expect(found().get("MARKER_VIDEO_DEFAULT"), "the first call must still show").toBeTruthy();
       });
 
       test("a full URL is used as written, with a poster from assets/", () => {

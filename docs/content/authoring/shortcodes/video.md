@@ -112,6 +112,19 @@ A hosted video itself is not fetched or checked at build time. The poster defaul
 to the same URL with a `.jpg` extension, which is the file the docs video
 recorder writes beside every recording.
 
+### A video shows once on a page
+
+When a page calls the same video more than once, the first call shows the
+player and each later call renders an HTML comment in its place. Calls are
+the same video when they resolve to the same file, whatever their `title`.
+
+The case this covers: a page names a video above content that it reuses
+from another site, and the reused content later gains a call for the same
+video. Without the rule, the page would show two identical players from
+the day the other site merged its change. With the rule, the page keeps
+its one player, at the place of the first call, until the page's own call
+is removed and the one in the reused content takes over.
+
 ### The video never plays by itself
 
 The reader starts it with the player controls. A recording that moves
