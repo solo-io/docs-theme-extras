@@ -50,10 +50,20 @@ function videos(html: string): Map<string, Video> {
 }
 
 const published = (url: string) => fs.existsSync(path.join(target.builtRoot, url));
-// The folder on the videos host for each fixture version. v1 sets releaseVersion "1.9.3" in the
-// fixture config, so its folder is the release line. v2 and main have no number behind them,
-// so the slug is the folder.
-const FOLDER: Record<string, string> = { v1: "1.9", v2: "v2", main: "main" };
+// The folder on the videos host for each fixture version. v2 and main have no number behind
+// them, so the slug is the folder. v1 depends on who builds the fixture: this repository's
+// configs set releaseVersion "1.9.3" on v1, so its folder is the release line, "1.9". A consumer
+// that builds the fixture with its own config and no releaseVersion gets the slug, "v1". The
+// fixture's index lists hosted/demo.mp4 under both names, so the same assertions hold for both.
+const OWN_FIXTURE = target.name.startsWith("docs-theme-extras-fixture");
+const V1_FOLDERS = OWN_FIXTURE ? ["1.9"] : ["1.9", "v1"];
+function folderOf(page: { version: string | null; filePath: string }): string {
+  if (page.version !== "v1") return page.version!;
+  // Every page has the "not recorded" call, whose comment names the folder that was looked in.
+  const seen = readFixture(page.filePath).match(/<!-- video "hosted\/not-recorded\.mp4" is not on this site's videos host in "([^"]+)" -->/)?.[1] ?? "";
+  expect(V1_FOLDERS, `v1 looked in an unexpected folder: "${seen}"`).toContain(seen);
+  return seen;
+}
 
 const pages = TEST_PAGES.filter((p) => /everything\/?$/.test(p.urlPath) && p.version);
 // A page that calls hosted/demo.mp4 itself (MARKER_VIDEO_WRAPPER), above reused content
@@ -125,10 +135,10 @@ test.describe("video shortcode", () => {
         expect(v, "player not rendered").toBeTruthy();
         // The fixture sets params.videos.baseURL with a trailing slash, which must not double.
         // On the host, each docs version has its own folder, named by the release line.
-        expect(v!.src).toBe(`https://videos.example.test/docs/${FOLDER[page.version!]}/hosted/demo.mp4`);
+        expect(v!.src).toBe(`https://videos.example.test/docs/${folderOf(page)}/hosted/demo.mp4`);
         expect(v!.fallbackHref).toBe(v!.src);
         // Nothing is fetched at build time, so the poster is assumed beside the video.
-        expect(v!.tag).toContain(`poster="https://videos.example.test/docs/${FOLDER[page.version!]}/hosted/demo.jpg"`);
+        expect(v!.tag).toContain(`poster="https://videos.example.test/docs/${folderOf(page)}/hosted/demo.jpg"`);
         expect(v!.tag).toMatch(/preload="?none/);
       });
 
@@ -172,7 +182,7 @@ test.describe("video shortcode", () => {
         const rendered = html.includes("MARKER_VIDEO_HOSTEDPAIR");
         expect(rendered).toBe(page.version !== "v1");
         if (page.version === "v1") {
-          expect(html).toContain("<!-- video \"hosted/themed.mp4\" is not on this site's videos host in \"1.9\" -->");
+          expect(html).toContain(`<!-- video "hosted/themed.mp4" is not on this site's videos host in "${folderOf(page)}" -->`);
         }
       });
 
@@ -193,7 +203,7 @@ test.describe("video shortcode", () => {
         const html = readFixture(page.filePath);
         expect(html).not.toMatch(/(?:src|href|poster)="?[^"\s>]*hosted\/not-recorded\./);
         expect(html).not.toContain("A recording that this site has not made");
-        expect(html).toContain(`<!-- video "hosted/not-recorded.mp4" is not on this site's videos host in "${FOLDER[page.version!]}" -->`);
+        expect(html).toContain(`<!-- video "hosted/not-recorded.mp4" is not on this site's videos host in "${folderOf(page)}" -->`);
       });
 
       test("a second call for the same video on the page shows no second player", () => {
