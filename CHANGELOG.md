@@ -24,6 +24,14 @@ deliberately, one PR at a time. Never use floating refs in production hugo confi
 
 ---
 
+## [0.7.1] — 2026-12-04
+
+### Fix — the `video` shortcode could fail a site build at random (`layouts/_shortcodes/video.html`)
+
+A docs hub agentgateway build on v0.7.0 failed with `executing "_shortcodes/video is nil; wrap it in if or with` and `_pushPartialDecorator`, on a page whose video call had built before with the same shortcode. The shortcode looked up its file and its poster with `{{ with partial "utils/resolve-versioned-image.html" … }}`. That partial ends in `return`, and `with` rebinds the dot that Hugo's wrapper for a returning partial still needs. The failure shows only when the page's content is first rendered from inside another returning partial, which is what the search index does, and whether the search index or the page itself gets there first varies from run to run. So the same commit could pass on one machine and fail in CI. The three lookups now assign the result and test it with `if`, which leaves the dot alone. Rendered output is the same. Not reproduced on demand, because the trigger is build order: the fix follows the known cause of this exact error, and `tests/video-shortcode.spec.ts` passes on both brands. A Patch change.
+
+---
+
 ## [0.7.0] — 2026-12-04
 
 Minor: eight new shortcodes, and the theme's navigation gains opt-in features. A site that sets none of the new keys gets byte-identical HTML (checked by diffing the fixture build against `main` for both brands), with one exception that is a fix, described under the sidebar entry below. `docs-theme-extras.css` grows by about 22 KB, which is about 5 KB more over the wire with gzip (42 KB to 47 KB).
