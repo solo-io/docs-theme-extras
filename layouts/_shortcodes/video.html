@@ -275,8 +275,16 @@
          where a local recording lands. */ -}}
     {{- range $try := slice $want.src (path.Join "video" $want.src) -}}
       {{- if not $url -}}
-        {{- with partial "utils/resolve-versioned-image.html" (dict "ctx" $ "src" $try) -}}
-          {{- $url = .RelPermalink -}}
+        {{- /* Assign, then `if`. Never `with partial` here: the partial ends
+               in `return`, and `with` rebinds the dot that Hugo's wrapper for
+               a returning partial still needs. The build then fails with
+               `executing "_shortcodes/video is nil; wrap it in if or with`,
+               and only when the page is first rendered from inside another
+               returning partial, such as the search index. That order varies
+               between runs, so the failure comes and goes. */ -}}
+        {{- $asset := partial "utils/resolve-versioned-image.html" (dict "ctx" $ "src" $try) -}}
+        {{- if $asset -}}
+          {{- $url = $asset.RelPermalink -}}
           {{- $assetSrc = $try -}}
         {{- end -}}
       {{- end -}}
@@ -309,13 +317,15 @@
     {{- if and (eq $i 0) (findRE $isURL $posterArg) -}}
       {{- $poster = $posterArg -}}
     {{- else if and (eq $i 0) $posterArg -}}
-      {{- with partial "utils/resolve-versioned-image.html" (dict "ctx" $ "src" $posterArg) }}{{ $poster = .RelPermalink }}{{ else }}{{ warnf "video shortcode: poster %q is not under assets/, so the default poster is used (page %s)" $posterArg $where }}{{ end -}}
+      {{- $posterAsset := partial "utils/resolve-versioned-image.html" (dict "ctx" $ "src" $posterArg) -}}
+      {{- if $posterAsset }}{{ $poster = $posterAsset.RelPermalink }}{{ else }}{{ warnf "video shortcode: poster %q is not under assets/, so the default poster is used (page %s)" $posterArg $where }}{{ end -}}
     {{- end -}}
     {{- if $poster -}}
     {{- else if $hosted -}}
       {{- $poster = replaceRE `\.[^./]+$` ".jpg" $url -}}
     {{- else -}}
-      {{- with partial "utils/resolve-versioned-image.html" (dict "ctx" $ "src" (replaceRE `\.[^./]+$` ".jpg" $assetSrc)) }}{{ $poster = .RelPermalink }}{{ end -}}
+      {{- $defaultPoster := partial "utils/resolve-versioned-image.html" (dict "ctx" $ "src" (replaceRE `\.[^./]+$` ".jpg" $assetSrc)) -}}
+      {{- if $defaultPoster }}{{ $poster = $defaultPoster.RelPermalink }}{{ end -}}
     {{- end -}}
   {{- end -}}
   {{- $players = $players | append (dict "url" $url "poster" $poster) -}}
