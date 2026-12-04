@@ -19,6 +19,12 @@ weight: 20
 # version root, stops serving Copy-as-Markdown and llms discovery. Keep this in
 # sync with `[outputs] section` in the config.
 outputs: ["html", "rss", "markdown", "book"]
+# Hextra's own `sidebar` front matter, a MAP, on a version root. The theme's
+# grouped sidebar reads the same key as a LIST, and a map here once failed the
+# build. It must be ignored: v1 keeps the plain tree. Asserted by
+# tests/docs-nav.spec.ts.
+sidebar:
+  open: true
 ---
 
 The v1 version of the test fixture. Open [Everything](everything/) to see version-conditional rendering for v1.

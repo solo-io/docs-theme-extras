@@ -67,7 +67,12 @@ function folderOf(page: { version: string | null; filePath: string }): string {
 
 const pages = TEST_PAGES.filter((p) => /everything\/?$/.test(p.urlPath) && p.version);
 test.describe("video shortcode", () => {
+  // A consumer that runs this suite against its own site has no fixture pages,
+  // so there is nothing to check and the guard must not fail there. It did, on
+  // every consumer, the first time one pinned a release with this spec. The
+  // module's own fixture must always have the pages.
   test("the fixture has everything pages to check", () => {
+    test.skip(!OWN_FIXTURE && pages.length === 0, "this site does not build the fixture pages");
     expect(pages.length).toBeGreaterThan(0);
   });
 

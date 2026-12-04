@@ -25,9 +25,15 @@ Render a visual component on the page.
 | [`checklist`](checklist/) | Renders its body as a checklist whose ticks persist in the browser |
 | [`details`](details/) | Renders a collapsible details and summary block, closed by default |
 | [`gloss`](gloss/) | Renders an inline glossary term with a tooltip carrying its definition |
+| [`landing-hero`](landing-hero/) | A dark hero banner for a docs landing page, with an optional drawn product UI running off its right edge. |
+| [`landing-split`](landing-split/) | A two-column landing block, Markdown on the left and a figure on the right, stacked on narrow screens. |
+| [`panel`](panel/) | A boxed section with its own h2, for a page made of a few self-contained blocks. |
 | [`render`](render/) | Embeds the interactive changelog browser on a page |
 | [`table`](table/) | Wraps a markdown table so the author picks how its columns size |
 | [`tabs`](tabs/) | Groups tab shortcodes into one tabbed block, with page-unique DOM ids |
+| [`tile`](tile/) | One picture tile of a tile-grid; the whole tile links to a page. |
+| [`tile-grid`](tile-grid/) | A grid of picture tiles for choices a reader can take in any order. |
+| [`tutorial-banner`](tutorial-banner/) | A dark banner that opens a page: headline, one line of text, an optional call to action and an at-a-glance flow. |
 | [`video`](video/) | Plays a short, silent screen recording from a videos host or the assets directory |
 
 ## Gating
@@ -64,8 +70,10 @@ Pull content from outside the page's own source.
 | [`github`](github/) | Fetches a remote file by URL and inlines its contents |
 | [`github-table`](github-table/) | Fetches a remote Markdown file and inlines one section of it by heading |
 | [`github-yaml`](github-yaml/) | Fetches a remote YAML file and renders it as a captioned code block |
+| [`latest-release`](latest-release/) | A one-line callout naming the newest stable release from a site data file, with optional links to the notes and the changelog. |
 | [`openapi`](openapi/) | Embeds an interactive viewer (Swagger UI or Scalar) for an OpenAPI spec |
 | [`readfile`](readfile/) | Inlines a file from the filesystem into the page |
+| [`release-changelog`](release-changelog/) | Renders the releases in a site data file as a changelog, newest first, one h2 per release. |
 
 ## Links
 

@@ -25,3 +25,14 @@ testTypeCredentialedDescription: テスト用アカウントを使用して、�
 
 # Search panel (assets/js/flexsearch.js).
 searchLoading: 検索を読み込んでいます…
+
+# Landing and guide shortcodes and the product sub-nav.
+latestRelease: 最新リリース
+releaseNotes: リリースノート
+changelog: 変更履歴
+releasedOn: "{{ . }} にリリース。"
+viewOnGitHub: GitHub で表示
+viewRelease: リリースを表示
+atAGlance: 概要
+home: ホーム
+productDocsNav: "{{ . }} ドキュメント"

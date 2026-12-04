@@ -6,7 +6,7 @@
 # `npm run gen:docs -- --check` and fails on any diff.
 title: reuse-image
 description: "Renders a shared image, optionally with a separate dark-mode variant"
-weight: 200
+weight: 260
 ---
 
 Either call form works, and both produce identical HTML.

@@ -6,7 +6,7 @@
 # `npm run gen:docs -- --check` and fails on any diff.
 title: video
 description: "Plays a short, silent screen recording from a videos host or the assets directory"
-weight: 120
+weight: 180
 ---
 
 Either call form works, and both produce identical HTML.

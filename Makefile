@@ -10,7 +10,7 @@ CONFIG  ?=
         clear-cache \
         server-oss server-oss-changes server-enterprise server-docs \
         build-oss build-enterprise build-flat build-nosections build-docs \
-        build-section-title build-section-current build-nobook build-devpath build-prodhost build-sitemap-i18n build-changes \
+        build-section-title build-section-current build-docs-nav build-nobook build-devpath build-prodhost build-sitemap-i18n build-changes \
         test-oss test-enterprise test-all \
         test clean help
 
@@ -192,6 +192,13 @@ build-nobook:
 build-section-current:
 	$(HUGO) --config hugo-oss.toml,hugo-section-current.toml --gc 2> .build-section-current.log
 
+# THE OPT-IN DOCS NAVIGATION — product sub-nav, grouped sidebar, section
+# selector link mode, home redirect. An overlay on hugo-oss.toml, for the same
+# reason as the section-title overlays: each feature changes every page that
+# has it. See hugo-docs-nav.toml; asserted by tests/docs-nav.spec.ts.
+build-docs-nav:
+	$(HUGO) --config hugo-oss.toml,hugo-docs-nav.toml --gc 2> .build-docs-nav.log
+
 # A HOST-LESS SITE THAT SETS prodHost, the shape of kgateway.dev and the other
 # baseURL "/" consumers. Its sitemap must list full URLs; the plain OSS build
 # (no prodHost) must keep Hugo's root-relative ones. See hugo-oss-prodhost.toml.
@@ -228,10 +235,10 @@ build-changes:
 # other job — and dev-subpath-baseurl.spec.ts, like every spec here, SKIPS on a
 # missing build rather than failing. Dropping it from one target would have cost
 # nothing visible and half the coverage.
-test-oss: build-oss build-devpath build-flat build-nosections build-section-title build-section-current build-nobook build-prodhost build-sitemap-i18n build-changes
+test-oss: build-oss build-devpath build-flat build-nosections build-section-title build-section-current build-docs-nav build-nobook build-prodhost build-sitemap-i18n build-changes
 	DOCS_TEST_CONFIG=$(abspath ./fixture/.docs-test-oss.toml) npx playwright test
 
-test-enterprise: build-enterprise build-devpath build-flat build-nosections build-section-title build-section-current build-nobook build-prodhost build-sitemap-i18n build-changes
+test-enterprise: build-enterprise build-devpath build-flat build-nosections build-section-title build-section-current build-docs-nav build-nobook build-prodhost build-sitemap-i18n build-changes
 	DOCS_TEST_CONFIG=$(abspath ./fixture/.docs-test-enterprise.toml) npx playwright test
 
 # Run both brand variants. CI default — surfaces brand-specific regressions
@@ -256,7 +263,7 @@ test:
 # half-swept list to be discovered the same way twice.
 clean:
 	rm -rf public-oss public-enterprise public-oss-local public-enterprise-local \
-	       public-flat public-flat-root public-section-title public-section-current \
+	       public-flat public-flat-root public-section-title public-section-current public-docs-nav \
 	       public-oss-devpath public-flat-devpath \
 	       public-oss-protorel public-flat-protorel \
 	       public-nobook public-nosections public-nosections-bare \
@@ -267,7 +274,7 @@ clean:
 	       .build-oss-protorel.log .build-flat-protorel.log \
 	       .build-flat.log .build-flat-root.log \
 	       .build-nosections.log .build-nosections-bare.log \
-	       .build-section-title.log .build-section-current.log \
+	       .build-section-title.log .build-section-current.log .build-docs-nav.log \
 	       .build-oss-local.log .build-enterprise-local.log \
 	       .build-nobook.log \
 	       .build-docs.log .build-docs-local.log
@@ -286,6 +293,7 @@ help:
 	@echo "  build-flat           - static builds, VERSION-LESS sections   → public-flat/ + public-flat-root/"
 	@echo "  build-section-title  - static build, configured selector title → public-section-title/"
 	@echo "  build-section-current - static build, selector names current section → public-section-current/"
+	@echo "  build-docs-nav       - static build, sub-nav + grouped sidebar + selector link + home redirect → public-docs-nav/"
 	@echo "  build-devpath        - static builds, both dev-server baseURL shapes → public-{oss,flat}-devpath/ + public-{oss,flat}-protorel/"
 	@echo "  build-docs           - static build, the module's own docs site → public-docs/"
 	@echo ""

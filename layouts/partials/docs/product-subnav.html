@@ -1,0 +1,104 @@
+{{- /*
+  docs/product-subnav.html — a product sub-navigation bar under the navbar:
+  an optional Home icon, then one link per configured item, with the item the
+  reader is in highlighted. It mirrors a site's top-level docs areas
+  (Overview, Setup, Documentation, Reference, ...) the way a product site's
+  own header does, and it pins under the navbar while the page scrolls.
+
+  OPT-IN. Rendered by the default docs/chrome-top.html only when
+  `params.subnav.items` is set, so a site that configures nothing gets no
+  output at all. A site that overrides chrome-top.html can call it itself.
+
+  CONFIG (params.subnav):
+
+    defaultRoot  content path of the version root that pages outside a
+                 version tree link into, e.g. "/kagent/latest". Pages inside
+                 a version tree always use their own tree's root (resolved by
+                 utils/version-root.html), so the bar never jumps versions.
+    home         show the Home icon, which links to the root. Default true.
+    items        list, in display order. Each item is one of:
+      root: true         the version root itself (an "Overview" link)
+      paths: [a, b]      candidate pages under the version root, first that
+                         exists wins. List an older layout's path second so the
+                         item still resolves in an old version tree.
+      abs: "/x"          an absolute content path, outside the version tree
+    and optionally:
+      also: [c, d]       more pages under the version root that light the item
+                         up, for an area whose pages live in several sections
+      versions: [v]      show the item only when the root's last path segment
+                         is one of these. An `abs` item also shows on pages
+                         under its own target, so the reader who followed it
+                         still sees where they are. For an area that exists
+                         only in some versions (kagent lists KMCP for 0.x).
+
+  An item whose target page does not exist in the reader's version is
+  skipped, not linked to a 404.
+
+  ACTIVE ITEM. The deepest match wins: an item lights up when the current
+  page sits at or under its target or one of its `also` pages, and of all
+  matches the longest URL wins, so a page under about/runtime/ can light up
+  "Operations" (also: about/runtime) rather than "Documentation" (about).
+  A `root` item matches only the root page itself, since every page in the
+  version sits under it.
+
+  Styled by .product-subnav* in docs-theme-extras.css. Input: the current
+  Page.
+*/ -}}
+{{- $cfg := site.Params.subnav -}}
+{{- if and $cfg $cfg.items -}}
+{{- $vr := partial "utils/version-root.html" . -}}
+{{- $root := false -}}
+{{- if and $vr.isVersioned $vr.docsSection -}}{{- $root = $vr.docsSection -}}{{- end -}}
+{{- if not $root -}}{{- with $cfg.defaultRoot -}}{{- $root = site.GetPage . -}}{{- end -}}{{- end -}}
+{{- with $root -}}
+  {{- $rootPage := . -}}
+  {{- $rootPath := .Path -}}
+  {{- $rootBase := path.Base .Path -}}
+  {{- $items := slice -}}
+  {{- range $cfg.items -}}
+    {{- $target := false -}}
+    {{- if .root -}}{{- $target = $rootPage -}}{{- end -}}
+    {{- with .abs -}}{{- $target = site.GetPage . -}}{{- end -}}
+    {{- range .paths -}}
+      {{- if not $target -}}{{- $target = site.GetPage (printf "%s/%s" $rootPath .) -}}{{- end -}}
+    {{- end -}}
+    {{- if and $target .versions -}}
+      {{- $inOwnArea := and .abs (strings.HasPrefix $.RelPermalink $target.RelPermalink) -}}
+      {{- if not (or (in .versions $rootBase) $inOwnArea) -}}{{- $target = false -}}{{- end -}}
+    {{- end -}}
+    {{- if $target -}}
+      {{- $match := slice -}}
+      {{- if not .root -}}{{- $match = $match | append $target.RelPermalink -}}{{- end -}}
+      {{- range .also -}}
+        {{- with site.GetPage (printf "%s/%s" $rootPath .) -}}{{- $match = $match | append .RelPermalink -}}{{- end -}}
+      {{- end -}}
+      {{- $items = $items | append (dict "label" .label "url" $target.RelPermalink "match" $match) -}}
+    {{- end -}}
+  {{- end -}}
+
+  {{- $activeURL := "" -}}
+  {{- $activeLen := 0 -}}
+  {{- if eq $.RelPermalink $rootPage.RelPermalink -}}{{- $activeURL = $rootPage.RelPermalink -}}{{- $activeLen = 100000 -}}{{- end -}}
+  {{- range $items -}}
+    {{- $item := . -}}
+    {{- range .match -}}
+      {{- if and (strings.HasPrefix $.RelPermalink .) (gt (len .) $activeLen) -}}
+        {{- $activeURL = $item.url -}}
+        {{- $activeLen = len . -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+
+  <nav class="product-subnav hx:print:hidden" aria-label="{{ (T "productDocsNav" (site.Params.product | default site.Title)) | default (printf "%s docs" (site.Params.product | default site.Title)) }}">
+    <div class="product-subnav-inner">
+      {{- if ne $cfg.home false -}}
+      <a class="product-subnav-link product-subnav-home" href="{{ $rootPage.RelPermalink }}" aria-label="{{ (T "home") | default "Home" }}" title="{{ (T "home") | default "Home" }}"><svg class="product-subnav-home-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9v11a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9"/></svg></a>
+      {{- end -}}
+      {{- range $items -}}
+        {{- $active := eq .url $activeURL -}}
+        <a class="product-subnav-link{{ if $active }} is-active{{ end }}" href="{{ .url }}"{{ if $active }} aria-current="true"{{ end }}>{{ .label }}</a>
+      {{- end -}}
+    </div>
+  </nav>
+{{- end -}}
+{{- end -}}
