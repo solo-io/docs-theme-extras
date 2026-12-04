@@ -1463,3 +1463,25 @@ The card shortcode takes an optional `image` named argument. An author can write
 {{< card link="../rebased/" title="MARKER_CARD_IMAGE_HTTP External URL" subtitle="image is an absolute external URL; passed through verbatim." image="https://avatars.githubusercontent.com/u/26319377?v=4" >}}
 {{< /cards >}}
 
+
+### Videos from the assets directory
+
+The video shortcode plays a short, silent recording. The first call names only `src` and `title`, so the poster comes from the `.jpg` beside the file, and the `main` version has its own recording at `video/main/demo.mp4`. The second call has no poster file and sets a caption, a width, and `loop`. The third names a path that is not under `assets/`, so it plays from the site's videos base URL. The next two have a dark recording, one under `assets/` and one in the host's index, so each renders a player per theme. The next names a video that is not in the host's index, so it renders no player. The next names a full URL and takes its poster from `assets/`. The last names a `.webm` file by a URL with an uppercase scheme, and passes `loop` without quotes. The test asserts the player markup, that each published file exists, and that the Markdown twin carries a link to the video.
+
+{{< video src="video/demo.mp4" title="MARKER_VIDEO_DEFAULT A short demo recording" >}}
+
+{{< video src="video/noposter.mp4" title="MARKER_VIDEO_NOPOSTER A recording with no poster" caption="MARKER_VIDEO_CAPTION with **bold** text" width="480px" loop="true" >}}
+
+{{< video src="local.mp4" title="MARKER_VIDEO_LOCAL A local recording that hides the hosted one" >}}
+
+{{< video src="hosted/demo.mp4" title="MARKER_VIDEO_HOSTED A recording on the videos host" >}}
+
+{{< video src="video/pair.mp4" title="MARKER_VIDEO_PAIR A recording with a dark version beside it" >}}
+
+{{< video src="hosted/themed.mp4" title="MARKER_VIDEO_HOSTEDPAIR A hosted recording whose dark version is in the index" >}}
+
+{{< video src="hosted/not-recorded.mp4" title="A recording that this site has not made" >}}
+
+{{< video src="https://videos.example.test/elsewhere/demo.mp4" title="MARKER_VIDEO_URL A recording named by its full address" poster="img/test/light.svg" >}}
+
+{{< video src="HTTPS://videos.example.test/elsewhere/clip.webm" title="MARKER_VIDEO_WEBM A recording in another format" loop=true >}}
