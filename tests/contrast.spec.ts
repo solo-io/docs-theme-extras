@@ -287,6 +287,11 @@ test.describe("accent text contrast", () => {
     test(`link and accent text passes WCAG AA in ${scheme} mode`, async ({
       page,
     }) => {
+      // One test loads and samples EVERY configured page, so its cost grows
+      // with the consumer's page list and with each fixture component added.
+      // On the docs hub it ran 27 to 33 seconds against the 30 second default
+      // and failed on a timeout, with no contrast problem behind it.
+      test.setTimeout(120_000);
       const seen = new Set<string>();
       const failures: string[] = [];
       let sampled = 0;
