@@ -32,7 +32,15 @@
 // resource loads" would hide the crawl's real job.
 export const BLOCKED_HOSTS = ["fonts.googleapis.com", "fonts.gstatic.com"];
 
-/** True when a console message is just a blackholed webfont request. */
+// A host that the fixture names and that does not exist. The video shortcode's
+// "plays from the site's videos host" cases need a videos host, and the fixture
+// configs name `videos.example.test` for it. `.test` is reserved and never
+// resolves, so the poster image of each of those players fails to load and the
+// browser logs it. The failed load is the fixture's doing, not a page defect:
+// on a real site the host exists. A real host must never be added here.
+export const FIXTURE_FAKE_HOSTS = ["videos.example.test"];
+
+/** True when a console message is just a blackholed webfont request, or a request to a host that only the fixture names. */
 export function isBlockedHostNoise(text: string): boolean {
-  return BLOCKED_HOSTS.some((h) => text.includes(h));
+  return [...BLOCKED_HOSTS, ...FIXTURE_FAKE_HOSTS].some((h) => text.includes(h));
 }

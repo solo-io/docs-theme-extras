@@ -46,6 +46,9 @@ const BUILTIN_NOISE: RegExp[] = [
   // on restricted CI runners with no external network access.
   /fonts\.googleapis\.com/i,
   /fonts\.gstatic\.com/i,
+  // The fixture's made-up videos host (see FIXTURE_FAKE_HOSTS in
+  // helpers/blocked-hosts.ts). `.test` never resolves, so no real site matches.
+  /videos\.example\.test/i,
   // Favicon is non-critical and commonly absent in fixture builds.
   /Failed to load resource.*\/favicon\./i,
   // Hugo's dev-server LiveReload client (`hugo server` injects

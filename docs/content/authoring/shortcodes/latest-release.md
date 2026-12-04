@@ -6,7 +6,7 @@
 # `npm run gen:docs -- --check` and fails on any diff.
 title: latest-release
 description: "A one-line callout naming the newest stable release from a site data file, with optional links to the notes and the changelog."
-weight: 320
+weight: 330
 ---
 
 **Angle-bracket form only** (`{{</* … */>}}`). The percent form would re-render the output as Markdown.

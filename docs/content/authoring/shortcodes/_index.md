@@ -34,6 +34,7 @@ Render a visual component on the page.
 | [`tile`](tile/) | One picture tile of a tile-grid; the whole tile links to a page. |
 | [`tile-grid`](tile-grid/) | A grid of picture tiles for choices a reader can take in any order. |
 | [`tutorial-banner`](tutorial-banner/) | A dark banner that opens a page: headline, one line of text, an optional call to action and an at-a-glance flow. |
+| [`video`](video/) | Plays a short, silent screen recording from a videos host or the assets directory |
 
 ## Gating
 

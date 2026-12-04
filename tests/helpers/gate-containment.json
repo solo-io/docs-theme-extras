@@ -174,7 +174,16 @@
     "MARKER_VERSION_INFENCE_KEY": "div > article > main > div.content > div.hextra-code-block > div > div.highlight > pre > code > span.line > span.cl > span.nt",
     "MARKER_VERSION_LINK_DEST": "div > article > main > div.content > p > a",
     "MARKER_VERSION_SEQ_MAIN": "div > article > main > div.content > p",
-    "MARKER_VERSION_WRAPAROUND_": "div > article > main > div.content > p > code"
+    "MARKER_VERSION_WRAPAROUND_": "div > article > main > div.content > p > code",
+    "MARKER_VIDEO_CAPTION": "div > article > main > div.content > figure > figcaption",
+    "MARKER_VIDEO_DEFAULT": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_HOSTED": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_HOSTEDPAIR": "div > article > main > div.content > div.toggle-dark > figure > video > a",
+    "MARKER_VIDEO_LOCAL": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_NOPOSTER": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_PAIR": "div > article > main > div.content > div.toggle-dark > figure > video > a",
+    "MARKER_VIDEO_URL": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_WEBM": "div > article > main > div.content > figure > video > a"
   },
   "main/rebased": {
     "COND_BULLET_1": "div > article > main > div.content > ul > li",
@@ -348,7 +357,16 @@
     "MARKER_VERSION_INFENCE_KEY": "div > article > main > div.content > div.hextra-code-block > div > div.highlight > pre > code > span.line > span.cl > span.nt",
     "MARKER_VERSION_LINK_DEST": "div > article > main > div.content > p > a",
     "MARKER_VERSION_SEQ_MAIN": "div > article > main > div.content > p",
-    "MARKER_VERSION_WRAPAROUND_": "div > article > main > div.content > p > code"
+    "MARKER_VERSION_WRAPAROUND_": "div > article > main > div.content > p > code",
+    "MARKER_VIDEO_CAPTION": "div > article > main > div.content > figure > figcaption",
+    "MARKER_VIDEO_DEFAULT": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_HOSTED": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_HOSTEDPAIR": "div > article > main > div.content > div.toggle-dark > figure > video > a",
+    "MARKER_VIDEO_LOCAL": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_NOPOSTER": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_PAIR": "div > article > main > div.content > div.toggle-dark > figure > video > a",
+    "MARKER_VIDEO_URL": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_WEBM": "div > article > main > div.content > figure > video > a"
   },
   "main/reference/api-kubespec/policies": {
     "MARKER_APIREF_PAGE_KUBESPEC": "div > article > main > div.content > p",
@@ -579,7 +597,15 @@
     "MARKER_VERSION_INFENCE_KEY": "div > article > main > div.content > div.hextra-code-block > div > div.highlight > pre > code > span.line > span.cl > span.nt",
     "MARKER_VERSION_LINK_DEST": "div > article > main > div.content > p > a",
     "MARKER_VERSION_SEQ_V1": "div > article > main > div.content > p",
-    "MARKER_VERSION_WRAPAROUND_": "div > article > main > div.content > p > code"
+    "MARKER_VERSION_WRAPAROUND_": "div > article > main > div.content > p > code",
+    "MARKER_VIDEO_CAPTION": "div > article > main > div.content > figure > figcaption",
+    "MARKER_VIDEO_DEFAULT": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_HOSTED": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_LOCAL": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_NOPOSTER": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_PAIR": "div > article > main > div.content > div.toggle-dark > figure > video > a",
+    "MARKER_VIDEO_URL": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_WEBM": "div > article > main > div.content > figure > video > a"
   },
   "v1": {
     "MARKER_BANNER_ENTRY": "div > article > main > div.version-banner"
@@ -759,7 +785,15 @@
     "MARKER_VERSION_INFENCE_KEY": "div > article > main > div.content > div.hextra-code-block > div > div.highlight > pre > code > span.line > span.cl > span.nt",
     "MARKER_VERSION_LINK_DEST": "div > article > main > div.content > p > a",
     "MARKER_VERSION_SEQ_V1": "div > article > main > div.content > p",
-    "MARKER_VERSION_WRAPAROUND_": "div > article > main > div.content > p > code"
+    "MARKER_VERSION_WRAPAROUND_": "div > article > main > div.content > p > code",
+    "MARKER_VIDEO_CAPTION": "div > article > main > div.content > figure > figcaption",
+    "MARKER_VIDEO_DEFAULT": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_HOSTED": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_LOCAL": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_NOPOSTER": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_PAIR": "div > article > main > div.content > div.toggle-dark > figure > video > a",
+    "MARKER_VIDEO_URL": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_WEBM": "div > article > main > div.content > figure > video > a"
   },
   "v1/reference/api-kubespec": {
     "MARKER_BANNER_ENTRY": "div > article > main > div.version-banner"
@@ -1064,7 +1098,16 @@
     "MARKER_VERSION_WRAPAROUND_": "div > article > main > div.content > p > code",
     "MARKER_VERSION_WRAPAROUND_BULLET": "div > article > main > div.content > p",
     "MARKER_VERSION_WRAPAROUND_COMMENT": "div > article > main > div.content > div.hextra-code-block > div > div.highlight > pre > code > span.line > span.cl > span.c",
-    "MARKER_VERSION_WRAPAROUND_FN": "div > article > main > div.content > div.hextra-code-block > div > div.highlight > pre > code > span.line > span.cl > span.l"
+    "MARKER_VERSION_WRAPAROUND_FN": "div > article > main > div.content > div.hextra-code-block > div > div.highlight > pre > code > span.line > span.cl > span.l",
+    "MARKER_VIDEO_CAPTION": "div > article > main > div.content > figure > figcaption",
+    "MARKER_VIDEO_DEFAULT": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_HOSTED": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_HOSTEDPAIR": "div > article > main > div.content > div.toggle-dark > figure > video > a",
+    "MARKER_VIDEO_LOCAL": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_NOPOSTER": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_PAIR": "div > article > main > div.content > div.toggle-dark > figure > video > a",
+    "MARKER_VIDEO_URL": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_WEBM": "div > article > main > div.content > figure > video > a"
   },
   "v2/gate-transparency": {
     "MARKER_SHAPE15_HEADING_AFTER_TABS": "div > article > main > div.content > p"
@@ -1317,7 +1360,16 @@
     "MARKER_VERSION_WRAPAROUND_": "div > article > main > div.content > p > code",
     "MARKER_VERSION_WRAPAROUND_BULLET": "div > article > main > div.content > p",
     "MARKER_VERSION_WRAPAROUND_COMMENT": "div > article > main > div.content > div.hextra-code-block > div > div.highlight > pre > code > span.line > span.cl > span.c",
-    "MARKER_VERSION_WRAPAROUND_FN": "div > article > main > div.content > div.hextra-code-block > div > div.highlight > pre > code > span.line > span.cl > span.l"
+    "MARKER_VERSION_WRAPAROUND_FN": "div > article > main > div.content > div.hextra-code-block > div > div.highlight > pre > code > span.line > span.cl > span.l",
+    "MARKER_VIDEO_CAPTION": "div > article > main > div.content > figure > figcaption",
+    "MARKER_VIDEO_DEFAULT": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_HOSTED": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_HOSTEDPAIR": "div > article > main > div.content > div.toggle-dark > figure > video > a",
+    "MARKER_VIDEO_LOCAL": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_NOPOSTER": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_PAIR": "div > article > main > div.content > div.toggle-dark > figure > video > a",
+    "MARKER_VIDEO_URL": "div > article > main > div.content > figure > video > a",
+    "MARKER_VIDEO_WEBM": "div > article > main > div.content > figure > video > a"
   },
   "v2/reference/api-kubespec/policies": {
     "MARKER_APIREF_PAGE_KUBESPEC": "div > article > main > div.content > p",

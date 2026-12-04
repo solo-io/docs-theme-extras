@@ -6,7 +6,7 @@
 # `npm run gen:docs -- --check` and fails on any diff.
 title: release-changelog
 description: "Renders the releases in a site data file as a changelog, newest first, one h2 per release."
-weight: 350
+weight: 360
 ---
 
 **Percent form only** (`{{%/* … */%}}`). The angle form would put the raw output on the page.
