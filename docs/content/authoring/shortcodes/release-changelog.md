@@ -34,6 +34,10 @@ Markdown and lands in the page's "On this page" list:
 
 Each entry needs `tag`, `date`, `url`, `prerelease` and `html`, the
 release notes as HTML. **`html` is inserted as is, without escaping.**
+The file must also set `sanitized: true` at the top level, beside
+`releases`, or the build fails. The key is the producer's statement that
+it cleaned the HTML; the theme cannot check the HTML itself. A `url` that
+is not http or https is not linked.
 The site that writes the data file must sanitize it first, because
 release notes carry text that any contributor writes, such as pull
 request titles. Render the notes with raw HTML turned off, then clean the

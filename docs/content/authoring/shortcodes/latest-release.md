@@ -29,8 +29,11 @@ weight: 330
 Reads `releases`, a list ordered newest first, from the data file. Each
 entry has `tag`, `date` (YYYY-MM-DD), `url` (the release page), and
 `prerelease` (bool). The first entry with `prerelease` false is the one
-shown. Renders nothing when the file is missing or holds no stable
-release, so a site without release data is unaffected.
+shown. Renders nothing when the file holds no stable release. A missing
+file also renders nothing and logs a build warning
+(`release-data-missing`), because the page then has a gap that nobody
+asked for. A site that shares the page and has no release data can
+silence it with `ignoreLogs`.
 
 The same file feeds `release-changelog`. The theme does not fetch it: a
 consuming site writes it, for example from the GitHub releases API in a

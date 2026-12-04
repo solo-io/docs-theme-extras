@@ -35,12 +35,23 @@
 
     `art="logo"` reads the product mark from `params.themeExtras.productMark`,
     an SVG under assets/ that is inlined so it can take the banner's color.
-    When that key is unset or the file is missing, the corner is left empty.
+    When that key is unset or the file is missing, the banner falls back to
+    the stripes and leaves the badge out.
+
+    A `page` that does not resolve logs a build warning
+    (`tutorial-banner-page-missing`) and the call to action is left out.
 */ -}}
 {{- $cta := .Get "cta" -}}
 {{- $target := .Page -}}
 {{- with .Get "page" -}}{{- $target = $.Page.GetPage . -}}{{- end -}}
-{{- if not $target -}}{{- errorf "tutorial-banner: page %q not found, called from %s" (.Get "page") .Position -}}{{- end -}}
+{{- /* A `page` that does not resolve drops the call to action and logs a
+       warning; it does not fail the build. The banner is called from pages
+       that two sites share, and the target page may exist on only one of
+       them. Same rule as a grouped sidebar entry whose page is missing. */ -}}
+{{- if not $target -}}
+  {{- warnidf "tutorial-banner-page-missing" "tutorial-banner: page %q not found, so the call to action is left out. Called from %s" (.Get "page") .Position -}}
+  {{- $cta = "" -}}
+{{- end -}}
 {{- $replace := ne (.Get "replace-title") "false" -}}
 <div class="tutorial-banner not-prose"{{ if $replace }} data-page-title{{ end }}>
   <div class="tutorial-banner-body">
@@ -56,7 +67,7 @@
   </div>
   {{- with .Get "flow" -}}
     {{- $nodes := split . "|" -}}
-    <ol class="tutorial-banner-flow" aria-label="At a glance">
+    <ol class="tutorial-banner-flow" aria-label="{{ (T "atAGlance") | default "At a glance" }}">
       {{- range $i, $node := $nodes -}}
         {{- $parts := split $node "::" -}}
         {{- if gt $i 0 -}}
@@ -69,8 +80,15 @@
       {{- end -}}
     </ol>
   {{- end -}}
+  {{- /* art="logo" needs the site's product mark. A site that renders the
+         page without one (the mark is site config, the page may be shared)
+         gets the stripes, not an empty corner. */ -}}
+  {{- $mark := "" -}}
   {{- if eq (.Get "art" | default "stripes") "logo" -}}
-    {{- partial "utils/product-mark.html" (dict "class" "tutorial-banner-logo") -}}
+    {{- $mark = partial "utils/product-mark.html" (dict "class" "tutorial-banner-logo") -}}
+  {{- end -}}
+  {{- if strings.TrimSpace $mark -}}
+    {{- $mark -}}
     {{- with .Get "badge-image" -}}
       {{- with resources.Get . -}}
         <span class="tutorial-banner-badge"><img src="{{ .RelPermalink }}" alt="{{ $.Get "badge-text" | default "" }}" aria-hidden="true" width="40" height="40" />{{ with $.Get "badge-text" }}<span>{{ . }}</span>{{ end }}</span>

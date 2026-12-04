@@ -68,6 +68,10 @@ matter. On a versioned site the nav root is the version root
 (`content/<product>/<version>/_index.md`). On a version-less site it is the
 section root. Pages keep their URLs; only the nav changes.
 
+The value must be a list. Hextra reads the same key as a map (`sidebar.open`,
+`sidebar.exclude`), and a map on a nav root is left to Hextra: the root keeps
+the plain tree.
+
 ```yaml
 sidebar:
   - group: Get started            # heading above the entries; optional

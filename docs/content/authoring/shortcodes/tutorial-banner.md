@@ -55,7 +55,11 @@ at the top, or pass `replace-title="false"`.
 
 `art="logo"` reads the product mark from `params.themeExtras.productMark`,
 an SVG under assets/ that is inlined so it can take the banner's color.
-When that key is unset or the file is missing, the corner is left empty.
+When that key is unset or the file is missing, the banner falls back to
+the stripes and leaves the badge out.
+
+A `page` that does not resolve logs a build warning
+(`tutorial-banner-page-missing`) and the call to action is left out.
 
 ---
 

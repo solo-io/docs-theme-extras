@@ -5,6 +5,9 @@
 # callout must skip it and name v1.2.0; the changelog lists it only with
 # prereleases="true". The `<pre>` keeps its newline as &#10;, which is how
 # the producer stores code blocks on one line.
+# `sanitized: true` is the producer's statement that every `html` below was
+# cleaned; release-changelog fails the build without it.
+sanitized: true
 releases:
   - tag: v1.3.0-rc.1
     name: v1.3.0-rc.1

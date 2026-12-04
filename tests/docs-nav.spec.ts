@@ -129,6 +129,58 @@ test.describe("docs navigation opt-ins", () => {
     test("a version without a `sidebar` list keeps the plain tree", () => {
       expect(sidebar(page("v1/everything"))).not.toContain("sidebar-group-heading");
     });
+
+    // v1's root sets Hextra's own `sidebar` key, a map. Reading it as a group
+    // list failed the build ("can't evaluate field group in type bool").
+    test("a root with Hextra's `sidebar` map keeps the plain tree", () => {
+      const nav = sidebar(page("v1"));
+      expect(nav).not.toContain("sidebar-group-heading");
+      expect(nav).toContain('href="/test/v1/everything/"');
+    });
+  });
+
+  // Each of these inputs is missing on purpose in fixture/nav-demo/v2/_index.md.
+  // A page that two sites share may name a page, a product mark or a data file
+  // that only one of them has, so each case renders a fallback and warns.
+  test.describe("landing shortcodes with a missing input", () => {
+    const banner = (html: string, marker: string) => {
+      const i = html.indexOf(`>${marker}<`);
+      expect(i, `${marker} not on the page`).toBeGreaterThan(-1);
+      const start = html.lastIndexOf('<div class="tutorial-banner', i);
+      return html.slice(start, html.indexOf("MARKER_", i + marker.length + 2));
+    };
+
+    test("tutorial-banner: a `page` that does not exist drops the call to action", () => {
+      const html = page("v2");
+      expect(banner(html, "MARKER_BANNER_NO_PAGE")).not.toContain("tutorial-banner-cta");
+      expect(html).not.toContain("MARKER_CTA_DROPPED");
+    });
+
+    test("tutorial-banner: art=logo without a product mark falls back to the stripes", () => {
+      const b = banner(page("v2"), "MARKER_BANNER_NO_MARK");
+      expect(b).toContain("tutorial-banner-stripes");
+      expect(b).not.toContain("tutorial-banner-logo");
+      expect(b).not.toContain("tutorial-banner-badge");
+    });
+
+    test("tile: a `page` that does not exist leaves that tile out", () => {
+      const html = page("v2");
+      expect(html).not.toContain("MARKER_TILE_NO_PAGE");
+      expect(html).toContain("MARKER_TILE_KEPT");
+    });
+
+    test("latest-release: a missing data file renders nothing", () => {
+      const html = page("v2");
+      const gap = html.slice(html.indexOf("MARKER_BEFORE_NO_DATA"), html.indexOf("MARKER_AFTER_NO_DATA"));
+      expect(gap).not.toContain("latest-release");
+    });
+
+    test("each missing input logs its build warning", () => {
+      const log = fs.readFileSync(path.join(REPO, ".build-docs-nav.log"), "utf8");
+      for (const id of ["tutorial-banner-page-missing", "tile-page-missing", "release-data-missing"]) {
+        expect(log, `no ${id} warning in the build log`).toContain(id);
+      }
+    });
   });
 
   test("the section selector renders as a plain link to the configured page", () => {

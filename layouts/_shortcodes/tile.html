@@ -21,7 +21,9 @@
 */ -}}
 {{- $target := .Page.GetPage (.Get "page") -}}
 {{- if not $target -}}
-  {{- errorf "tile: page %q not found, called from %s" (.Get "page") .Position -}}
+  {{- /* Left out with a warning, not a build failure: the page that calls
+         the tile may be shared with a site that does not have the target. */ -}}
+  {{- warnidf "tile-page-missing" "tile: page %q not found, so the tile is left out. Called from %s" (.Get "page") .Position -}}
 {{- else -}}
 <a class="tile" href="{{ $target.RelPermalink }}">
   {{- with .Get "image" -}}

@@ -102,3 +102,8 @@ publishDir = "public-docs-nav/test"
     [[params.subnav.items]]
       label = "MARKER_SUBNAV_MISSING"
       paths = ["does-not-exist"]
+
+  # No product mark in this build, so a tutorial-banner with art="logo" shows
+  # its fallback (the stripes). The brand builds set one.
+  [params.themeExtras]
+    productMark = ""

@@ -507,7 +507,7 @@
             {{- with site.GetPage (printf "%s%s" $vr.lookupPath .) -}}{{- $navRoot = . -}}{{- end -}}
           {{- end -}}
           <nav class="sidebar-nav" data-tab-panel="{{ $activeTab }}" aria-label="{{ (T "docsNavigation") | default "Docs" }}">
-            {{- if $navRoot.Params.sidebar -}}
+            {{- if reflect.IsSlice $navRoot.Params.sidebar -}}
               {{- template "render-sidebar-groups" (dict "root" $navRoot "current" $context "versionPrefix" $versionPrefix) -}}
             {{- else -}}
               {{- template "render-sidebar-tree" (dict "page" $navRoot "current" $context "versionPrefix" $versionPrefix "depth" 0 "emptyRootLink" $tabsEnabled) -}}
@@ -666,7 +666,7 @@
             <span class="sidebar-mobile-only sidebar-mobile-row-label">{{ (T "contents") | default "Contents" }}</span>
           {{- end -}}
           <nav class="sidebar-nav" aria-label="{{ (T "docsNavigation") | default "Docs" }}">
-            {{- if $navRoot.Params.sidebar -}}
+            {{- if reflect.IsSlice $navRoot.Params.sidebar -}}
               {{- template "render-sidebar-groups" (dict "root" $navRoot "current" $context "versionPrefix" "") -}}
             {{- else -}}
               {{- template "render-sidebar-tree" (dict "page" $navRoot "current" $context "versionPrefix" "" "depth" 0) -}}
@@ -828,6 +828,13 @@
        in its front matter: named groups of hand-picked entries, in the order
        given. Pages keep their URLs; only the nav is rearranged. Opt-in: a
        root without the key renders render-sidebar-tree as before.
+
+       ONLY A LIST COUNTS, and the callers check that with reflect.IsSlice.
+       Hextra reads the same front matter key as a map (`sidebar.open`,
+       `sidebar.exclude`), and ambientmesh.io sets it that way on some pages.
+       A map on a nav root is therefore somebody else's setting, not a
+       grouped sidebar: ranging over it here failed the build with "can't
+       evaluate field group in type bool". The root keeps the plain tree.
 
        sidebar:
          - group: Get started          # heading above the entries (optional)

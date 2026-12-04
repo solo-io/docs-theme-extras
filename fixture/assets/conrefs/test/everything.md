@@ -536,7 +536,7 @@ The landing and guide components that kagent-oss-website first shipped as its ow
 
 {{< tutorial-banner replace-title="false" title="MARKER_TUTORIAL_BANNER" text="A banner with a call to action and a flow." cta="Read the rebased page" page="rebased" anchor="top" flow="Install::CLI or Helm|Configure|Verify::one command" >}}
 
-{{< tutorial-banner replace-title="false" title="MARKER_TUTORIAL_BANNER_LOGO" art="logo" badge-image="img/split-figure.svg" badge-text="Badge" >}}
+{{< tutorial-banner replace-title="false" title="MARKER_TUTORIAL_BANNER_LOGO" art="logo" badge-image="img/test/split-figure.svg" badge-text="Badge" >}}
 
 {{< landing-hero replace-title="false" title="MARKER_LANDING_HERO" ui-nav="Dashboard|Agents|Models" ui-product="Fixture" ui-text="Overview." ui-tiles="Agents::42::42 ready|Models::6" >}}
 
@@ -544,12 +544,12 @@ The landing and guide components that kagent-oss-website first shipped as its ow
 MARKER_LANDING_SPLIT text in **Markdown**, with a [link](https://example.com).
 {{< /landing-split >}}
 
-{{< landing-split image="img/split-figure.svg" alt="Fixture image" >}}
+{{< landing-split image="img/test/split-figure.svg" alt="Fixture image" >}}
 MARKER_LANDING_SPLIT_IMAGE text.
 {{< /landing-split >}}
 
 {{< tile-grid cols="2" >}}
-  {{< tile title="MARKER_TILE_IMAGE" page="rebased" image="img/tile-sample.png" text="A tile with a picture." note="5 minutes" >}}
+  {{< tile title="MARKER_TILE_IMAGE" page="rebased" image="img/test/tile-sample.png" text="A tile with a picture." note="5 minutes" >}}
   {{< tile title="MARKER_TILE_TEXT" page="rebased" text="A tile without one." >}}
 {{< /tile-grid >}}
 

@@ -16,8 +16,11 @@
     Reads `releases`, a list ordered newest first, from the data file. Each
     entry has `tag`, `date` (YYYY-MM-DD), `url` (the release page), and
     `prerelease` (bool). The first entry with `prerelease` false is the one
-    shown. Renders nothing when the file is missing or holds no stable
-    release, so a site without release data is unaffected.
+    shown. Renders nothing when the file holds no stable release. A missing
+    file also renders nothing and logs a build warning
+    (`release-data-missing`), because the page then has a gap that nobody
+    asked for. A site that shares the page and has no release data can
+    silence it with `ignoreLogs`.
 
     The same file feeds `release-changelog`. The theme does not fetch it: a
     consuming site writes it, for example from the GitHub releases API in a
@@ -29,17 +32,21 @@
 */ -}}
 {{- $key := .Get "data" | default "releases" -}}
 {{- $latest := false -}}
-{{- with index hugo.Data $key -}}
+{{- $data := index hugo.Data $key -}}
+{{- if not $data -}}
+  {{- warnidf "release-data-missing" "latest-release: no data file %q under data/, so nothing is rendered. Called from %s" $key .Position -}}
+{{- end -}}
+{{- with $data -}}
   {{- range .releases -}}
     {{- if and (not $latest) (not .prerelease) -}}{{- $latest = . -}}{{- end -}}
   {{- end -}}
 {{- end -}}
 {{- with $latest -}}
 <div class="latest-release not-prose">
-  <span class="latest-release-label">Latest release</span>
+  <span class="latest-release-label">{{ (T "latestRelease") | default "Latest release" }}</span>
   <a class="latest-release-tag" href="{{ .url }}">{{ .tag }}</a>
-  <span class="latest-release-date">{{ (time.AsTime .date).Format "January 2, 2006" }}</span>
-  {{- with $.Get "notes" }}{{ with $.Page.GetPage . }}<span class="latest-release-sep" aria-hidden="true">·</span><a class="latest-release-link" href="{{ .RelPermalink }}">Release notes</a>{{ end }}{{ end -}}
-  {{- with $.Get "changelog" }}{{ with $.Page.GetPage . }}<span class="latest-release-sep" aria-hidden="true">·</span><a class="latest-release-link" href="{{ .RelPermalink }}">Changelog</a>{{ end }}{{ end -}}
+  <span class="latest-release-date">{{ time.Format ":date_long" .date }}</span>
+  {{- with $.Get "notes" }}{{ with $.Page.GetPage . }}<span class="latest-release-sep" aria-hidden="true">·</span><a class="latest-release-link" href="{{ .RelPermalink }}">{{ (T "releaseNotes") | default "Release notes" }}</a>{{ end }}{{ end -}}
+  {{- with $.Get "changelog" }}{{ with $.Page.GetPage . }}<span class="latest-release-sep" aria-hidden="true">·</span><a class="latest-release-link" href="{{ .RelPermalink }}">{{ (T "changelog") | default "Changelog" }}</a>{{ end }}{{ end -}}
 </div>
 {{- end -}}
