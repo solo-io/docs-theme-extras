@@ -127,9 +127,21 @@ document.addEventListener('DOMContentLoaded', function(){
     });
     if (stateDirty) saveState(state);
 
+    /* Opt-in (params.sidebar.collapseOtherSections, written as a meta tag by
+       themeExtras/head-end.html): a top-level section that does not hold the
+       current page starts collapsed, whatever the saved state says. Sections
+       inside the current one still keep their saved state. Pages that are not
+       in the nav keep the default behavior. */
+    var collapseOthers = !!document.querySelector('meta[name="sidebar-collapse-other-sections"][content="true"]')
+      && !!document.querySelector('.sidebar-list a[aria-current="page"]');
+
     /* Apply saved state to sections not containing the current page. */
     document.querySelectorAll('[data-sidebar-item]').forEach(function(item){
       if (item.querySelector('a[aria-current="page"]')) return;
+      if (collapseOthers && !item.parentElement.closest('[data-sidebar-item]')) {
+        setExpanded(item, false);
+        return;
+      }
       var key = getKey(item);
       if (key && key in state) setExpanded(item, state[key]);
     });

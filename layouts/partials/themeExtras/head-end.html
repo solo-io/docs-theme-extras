@@ -193,6 +193,14 @@
      resource links were ever extracted). An external .js file is never parsed
      as HTML, so it can't trip that. The body is wrapped in DOMContentLoaded, so
      `defer` preserves the original execution timing. */}}
+{{- /* Opt-in sidebar behavior read by docs-init.js. With
+       `[params.sidebar] collapseOtherSections = true`, a top-level nav section
+       that does not hold the current page starts collapsed on every page load,
+       so moving from one section to another closes the one you left. Off by
+       default: a section you opened stays open as you move around. */ -}}
+{{- with site.Params.sidebar }}{{ if .collapseOtherSections }}
+  <meta name="sidebar-collapse-other-sections" content="true" />
+{{- end }}{{ end }}
 {{- $docsInit := resources.Get "js/docs-init.js" -}}
 {{- if $docsInit }}
   <script src="{{ $docsInit.RelPermalink }}" defer></script>

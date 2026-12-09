@@ -179,6 +179,62 @@ test.describe("desktop sidebar rail", () => {
     ).toHaveAttribute("data-expanded", "false");
   });
 
+  test("a top-level section you leave closes only with collapseOtherSections", async ({
+    page,
+  }) => {
+    await page.goto(PAGE!);
+    await page.evaluate(() => {
+      sessionStorage.clear();
+      localStorage.clear();
+    });
+    await page.reload();
+
+    // A top-level branch that does not hold the current page.
+    const href = await page.evaluate(() => {
+      const items = Array.from(
+        document.querySelectorAll(".sidebar-container [data-sidebar-item]"),
+      ) as HTMLElement[];
+      const other = items.find(
+        (li) =>
+          !li.parentElement!.closest("[data-sidebar-item]") &&
+          !li.querySelector('a[aria-current="page"]'),
+      );
+      return other
+        ?.querySelector(":scope > .sidebar-link-wrapper > .sidebar-link")
+        ?.getAttribute("href") ?? null;
+    });
+    if (href === null) {
+      test.skip(true, "no top-level sidebar section outside the current page");
+    }
+    const collapseOthers = await page.evaluate(
+      () => !!document.querySelector('meta[name="sidebar-collapse-other-sections"]'),
+    );
+    const item = page
+      .locator(
+        `.sidebar-container [data-sidebar-item]:has(> .sidebar-link-wrapper > .sidebar-link[href="${href}"])`,
+      )
+      .first();
+
+    await item.locator(":scope > .sidebar-link-wrapper > .sidebar-toggle").click();
+    await expect(item).toHaveAttribute("data-expanded", "true");
+
+    // An ordinary navigation (not a reload, which clears the saved state).
+    await page.goto(PAGE!);
+    const itemAfter = page
+      .locator(
+        `.sidebar-container [data-sidebar-item]:has(> .sidebar-link-wrapper > .sidebar-link[href="${href}"])`,
+      )
+      .first();
+    await expect(
+      itemAfter,
+      collapseOthers
+        ? `params.sidebar.collapseOtherSections is on, but ${href} stayed open ` +
+            `on a page outside it`
+        : `${href} was expanded by hand and should stay open across ` +
+            `navigation when params.sidebar.collapseOtherSections is off`,
+    ).toHaveAttribute("data-expanded", collapseOthers ? "false" : "true");
+  });
+
   test("nav scroll position is restored across a reload", async ({ page }) => {
     await page.goto(PAGE!);
     const scrollable = await page.evaluate(() => {

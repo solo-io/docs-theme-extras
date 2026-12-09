@@ -24,6 +24,14 @@ deliberately, one PR at a time. Never use floating refs in production hugo confi
 
 ---
 
+## [Unreleased]
+
+### Added — `params.sidebar.collapseOtherSections` closes the section a reader leaves (`assets/js/docs-init.js`, `layouts/partials/themeExtras/head-end.html`)
+
+The sidebar script saves every section that holds a visited page as expanded, for the rest of the browser tab, and reopens those sections on later pages. On kagent's docs, a reader who opens a tutorial and then clicks Features in the left nav sees Tutorials and Features both open, and every section that they pass through stays open after it. The kagent maintainers want only the current page's top-level section open. With `[params.sidebar] collapseOtherSections = true`, `head-end.html` writes a `sidebar-collapse-other-sections` meta tag, and the script then collapses every top-level section that does not hold the current page on each page load, whatever the saved state says. Sections inside the current one keep their saved state, and pages outside the nav keep the default behavior. Off by default, so a consumer that does nothing renders byte-identical pages and keeps today's behavior. To see the bug on any consumer, open a page in one section, click another section's title in the left nav, and the first section stays open. Verified against a local kagent build: `tests/sidebar-rail.spec.ts` gains a test that passes with the param on and with it off, and fails with the param on and the old script. The other sidebar-rail tests pass in both modes. Documented in Configuration > Docs navigation. A Patch change.
+
+---
+
 ## [0.7.1] — 2026-12-04
 
 ### Fix — the `video` shortcode could fail a site build at random (`layouts/_shortcodes/video.html`)

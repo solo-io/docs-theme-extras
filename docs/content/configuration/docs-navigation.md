@@ -111,6 +111,29 @@ searchable, and listed in section cards.
 
 Source: `render-sidebar-groups` and `render-sidebar-items` in [`sidebar.html`](https://github.com/solo-io/docs-theme-extras/blob/main/layouts/partials/sidebar.html).
 
+## Collapse other sections
+
+```yaml
+params:
+  sidebar:
+    collapseOtherSections: true
+```
+
+By default, a sidebar section stays open for the rest of the browser tab once
+the reader opens it or visits a page in it, so a reader who moves from one
+section to another ends up with both open. With `collapseOtherSections`, every
+top-level section that does not hold the current page starts collapsed on each
+page load. Moving to another section closes the one the reader left.
+
+- Sections inside the current one keep their saved state, so a subsection that
+  the reader opened stays open while they move around its parent.
+- The chevron still opens any section on the current page. The section closes
+  again on the next page outside it.
+- Pages that are not in the sidebar keep the default behavior.
+- A hard refresh or a new tab resets the sidebar either way.
+
+Source: the sidebar block in [`docs-init.js`](https://github.com/solo-io/docs-theme-extras/blob/main/assets/js/docs-init.js), which reads a `sidebar-collapse-other-sections` meta tag that [`themeExtras/head-end.html`](https://github.com/solo-io/docs-theme-extras/blob/main/layouts/partials/themeExtras/head-end.html) writes when the param is on.
+
 ## Section selector as a link
 
 ```yaml
