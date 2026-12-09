@@ -1,0 +1,19 @@
+{{- /*
+  utils/product-mark.html — inline the site's product mark as SVG.
+
+  Input: a dict with `class`, the class to put on the <svg>. Output: the SVG
+  from `params.themeExtras.productMark` (a path under assets/), with the class
+  added to its root element, or nothing when the key is unset or the file is
+  missing. Inlined rather than linked so the mark draws in currentColor and
+  follows the surface it sits on, light or dark.
+
+  Used by the tutorial-banner and landing-hero shortcodes. Lives under
+  partials/utils/ beside the other helpers that read site params.
+*/ -}}
+{{- with site.Params.themeExtras -}}
+  {{- with .productMark -}}
+    {{- with resources.Get . -}}
+      {{- .Content | replaceRE "<svg" (printf `<svg class="%s" aria-hidden="true"` ($.class | default "product-mark")) | safeHTML -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}

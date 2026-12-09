@@ -1,0 +1,69 @@
+{{- /*
+  Shortcode: release-changelog
+  Summary: Renders the releases in a site data file as a changelog, newest first, one h2 per release.
+  Group: external-content
+  CallForm: percent
+  Overrides: none
+
+  Parameters:
+    - data | string | no | releases | Name of the data file under data/, without its extension. Same format as latest-release.
+    - prereleases | bool | no | false | Also list entries marked prerelease, such as rc and alpha tags.
+    - limit | int | no | 0 | Show at most this many releases. 0 shows all.
+
+  Example: code-only
+
+  Notes:
+    Call it with the percent form so each release heading goes through
+    Markdown and lands in the page's "On this page" list:
+
+        {{% release-changelog %}}
+        {{% release-changelog prereleases="true" limit="10" %}}
+
+    Each entry needs `tag`, `date`, `url`, `prerelease` and `html`, the
+    release notes as HTML. **`html` is inserted as is, without escaping.**
+    The file must also set `sanitized: true` at the top level, beside
+    `releases`, or the build fails. The key is the producer's statement that
+    it cleaned the HTML; the theme cannot check the HTML itself. A `url` that
+    is not http or https is not linked.
+    The site that writes the data file must sanitize it first, because
+    release notes carry text that any contributor writes, such as pull
+    request titles. Render the notes with raw HTML turned off, then clean the
+    result against an allowlist of tags and of http and https URLs. kagent's
+    scripts/sync-kagent-releases.py does this with markdown-it-py and nh3.
+
+    Store `html` on one line. The shortcode places it inside a div in the
+    Markdown, and Goldmark passes an HTML block through untouched only until
+    the first blank line. Encode newlines inside pre blocks as `&#10;`.
+*/ -}}
+{{- $key := .Get "data" | default "releases" -}}
+{{- $showPre := eq (.Get "prereleases") "true" -}}
+{{- $limit := int (.Get "limit" | default "0") -}}
+{{- $releases := slice -}}
+{{- $data := index hugo.Data $key -}}
+{{- if not $data -}}
+  {{- warnidf "release-data-missing" "release-changelog: no data file %q under data/, so nothing is rendered. Called from %s" $key .Position -}}
+{{- else if ne $data.sanitized true -}}
+  {{- /* The `html` of every release goes to the page unescaped, so the build
+         stops unless the file's producer states that it cleaned it. A check
+         of the claim, not of the HTML: the theme cannot sanitize at build
+         time, and a missing claim is the one thing it can see. */ -}}
+  {{- errorf "release-changelog: data file %q does not set `sanitized: true`. The shortcode inserts each release's `html` without escaping, so the script that writes the file must sanitize it and then set that key at the top level. Called from %s" $key .Position -}}
+{{- else -}}
+  {{- range $data.releases -}}
+    {{- if or $showPre (not .prerelease) -}}{{- $releases = $releases | append . -}}{{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- if gt $limit 0 -}}{{- $releases = first $limit $releases -}}{{- end -}}
+{{- range $releases }}
+{{- $date := time.Format ":date_long" .date -}}
+{{- /* Only an http or https URL becomes a link. The link is Markdown, and a
+       site that allows raw HTML in Markdown also lets other URL schemes
+       through. */ -}}
+{{- $url := "" -}}
+{{- if findRE `^https?://` (.url | default "") -}}{{- $url = .url -}}{{- end }}
+## {{ .tag | htmlEscape }} {#{{ anchorize .tag }}}
+
+{{ (T "releasedOn" $date) | default (printf "Released %s." $date) }}{{ with $url }} [{{ if strings.Contains . "github.com/" }}{{ (T "viewOnGitHub") | default "View on GitHub" }}{{ else }}{{ (T "viewRelease") | default "View the release" }}{{ end }}]({{ . }}){{ end }}
+
+<div class="release-notes-body">{{ .html | replaceRE "\n" " " | safeHTML }}</div>
+{{ end -}}

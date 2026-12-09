@@ -6,7 +6,7 @@
 # `npm run gen:docs -- --check` and fails on any diff.
 title: openapi
 description: "Embeds an interactive viewer (Swagger UI or Scalar) for an OpenAPI spec"
-weight: 260
+weight: 340
 ---
 
 Either call form works, and both produce identical HTML.

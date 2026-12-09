@@ -251,6 +251,20 @@
 {{- $docsSection := "" -}}
 {{- if $isVersionedDocs -}}
   {{- $docsSection = site.GetPage $lookupPath -}}
+  {{- /* OSS shape served under a /docs/ baseURL. A site whose content tree
+         has no docs/ directory (content/<section>/<version>/…) and that
+         publishes it under baseURL …/docs/ has the same URLs as one with
+         content/docs/<section>/<version>/…, but its content path drops the
+         /docs prefix. kagent-oss-website is laid out this way. Tried only
+         when the first lookup fails, so a site that resolves today is
+         unchanged; $lookupPath keeps the path that resolved. */ -}}
+  {{- if and (not $docsSection) $isOSSShape -}}
+    {{- $bare := printf "/%s/%s/" $section $currentVersion -}}
+    {{- with site.GetPage $bare -}}
+      {{- $docsSection = . -}}
+      {{- $lookupPath = $bare -}}
+    {{- end -}}
+  {{- end -}}
 {{- end -}}
 
 {{- /* Everything AFTER the version segment, with no leading or trailing slash

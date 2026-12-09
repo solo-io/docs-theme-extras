@@ -52,6 +52,12 @@ Production host used for the absolute URLs that some outputs must carry: links i
 
 Read in [`layouts/_partials/head.html`](https://github.com/solo-io/docs-theme-extras/blob/main/layouts/_partials/head.html), [`layouts/_partials/opengraph.html`](https://github.com/solo-io/docs-theme-extras/blob/main/layouts/_partials/opengraph.html), [`layouts/_partials/page-to-markdown.html`](https://github.com/solo-io/docs-theme-extras/blob/main/layouts/_partials/page-to-markdown.html), [`layouts/partials/copy-markdown.html`](https://github.com/solo-io/docs-theme-extras/blob/main/layouts/partials/copy-markdown.html), [`layouts/partials/utils/prod-host.html`](https://github.com/solo-io/docs-theme-extras/blob/main/layouts/partials/utils/prod-host.html).
 
+## `themeExtras.productMark`
+
+The product mark that the `tutorial-banner` (`art="logo"`) and `landing-hero` shortcodes draw: a path under `assets/` to an SVG, such as `icons/product.svg`. The SVG is inlined so it takes the color of the surface it sits on; draw it in `currentColor`. Unset, or pointing at a missing file, the shortcodes leave the mark out. See [Docs navigation and landing pages](../docs-navigation/).
+
+Read in [`layouts/_shortcodes/landing-hero.html`](https://github.com/solo-io/docs-theme-extras/blob/main/layouts/_shortcodes/landing-hero.html), [`layouts/_shortcodes/tutorial-banner.html`](https://github.com/solo-io/docs-theme-extras/blob/main/layouts/_shortcodes/tutorial-banner.html), [`layouts/partials/utils/product-mark.html`](https://github.com/solo-io/docs-theme-extras/blob/main/layouts/partials/utils/product-mark.html).
+
 ## `themeExtras.schemaOrgName`
 
 Organization name in the schema.org JSON-LD block. Defaults to `site.Title`, which is usually right; set it when the legal or brand name differs from the site title.

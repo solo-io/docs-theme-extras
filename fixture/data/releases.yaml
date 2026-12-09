@@ -1,0 +1,29 @@
+# Release data for the latest-release and release-changelog shortcodes, read
+# by the `everything` fixture page. The shape is what a consuming site writes
+# (kagent's scripts/sync-kagent-releases.py): newest first, `html` already
+# sanitized and on one line. The first entry is a prerelease, so the
+# callout must skip it and name v1.2.0; the changelog lists it only with
+# prereleases="true". The `<pre>` keeps its newline as &#10;, which is how
+# the producer stores code blocks on one line.
+# `sanitized: true` is the producer's statement that every `html` below was
+# cleaned; release-changelog fails the build without it.
+sanitized: true
+releases:
+  - tag: v1.3.0-rc.1
+    name: v1.3.0-rc.1
+    date: "2026-11-20"
+    url: https://github.com/example/product/releases/tag/v1.3.0-rc.1
+    prerelease: true
+    html: <p>Release candidate.</p>
+  - tag: v1.2.0
+    name: v1.2.0
+    date: "2026-11-02"
+    url: https://github.com/example/product/releases/tag/v1.2.0
+    prerelease: false
+    html: '<h3>Features</h3> <ul> <li>Adds a feature (<a href="https://github.com/example/product/pull/12" rel="noopener noreferrer">#12</a>)</li> </ul> <pre><code class="language-bash">helm upgrade&#10;helm status</code></pre>'
+  - tag: v1.1.0
+    name: v1.1.0
+    date: "2026-10-01"
+    url: https://releases.example.com/v1.1.0
+    prerelease: false
+    html: <p>Earlier release.</p>

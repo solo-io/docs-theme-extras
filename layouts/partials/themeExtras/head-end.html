@@ -13,6 +13,24 @@
   contract; presence.spec.ts asserts the chain is still wired via the
   MARKER_CUSTOM_HEAD_END sentinel.
 */ -}}
+{{- /* HOME REDIRECT: `params.homeRedirect = "/<content path>"`. For a site
+       whose home page has no content of its own and should always send the
+       reader to the current docs (kagent's /docs/ goes to /docs/kagent/latest/).
+       Emitted in <head> so it fires before the page paints. location.replace
+       keeps the home page out of the history, so Back does not bounce straight
+       forward again; the meta refresh covers readers without JavaScript. A site
+       served as static files cannot always answer with an HTTP 3xx (on
+       Cloudflare, static assets are served before any Worker runs), which is
+       why this lives in the page. Opt-in, and only on the home page; an unset
+       key or a path that resolves to no page emits nothing. */ -}}
+{{- if .IsHome -}}
+  {{- with site.Params.homeRedirect -}}
+    {{- with site.GetPage . }}
+<script>window.location.replace({{ .RelPermalink }});</script>
+<meta http-equiv="refresh" content="0; url={{ .RelPermalink }}">
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
 {{/* Google Material Symbols — unconditional, drives sidebar nav icons,
      section-card icons, and copy-as-md feedback icons across all brands.
 

@@ -179,6 +179,10 @@ pageContextMode = "siteParams"
   distribution = "enterprise"
 
 [params.themeExtras]
+  # The product mark that the tutorial-banner (art="logo") and landing-hero
+  # shortcodes inline. An SVG under assets/, drawn in currentColor. Read only
+  # by those two shortcodes, so it changes no other page.
+  productMark = "img/test/product-mark.svg"
   brand = "enterprise"
   # No custom alertTypes here: solo is built into the theme
   # (components/github-style-alert.html + data/icons.yaml), so custom-alert.spec
@@ -589,3 +593,10 @@ pageContextMode = "siteParams"
   changeFreq = ''
   filename = 'sitemap.xml'
   priority = -1
+
+# Where the video shortcode finds a recording that is named by path only
+# (see layouts/_shortcodes/video.html). A reserved test domain: nothing is fetched at build time.
+[params.videos]
+  baseURL = "https://videos.example.test/docs/"
+  # The recordings that host has. A local file here, so the build fetches nothing.
+  index = "video/index.json"
