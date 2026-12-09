@@ -506,7 +506,9 @@
           Print
         </button>
       </li>
-      {{- with $pdfURL }}
+      {{- /* Not in an offline build (`params.offline`): the PDF is a GitHub
+             release download, which an air-gapped reader cannot reach. */ -}}
+      {{- with and (not site.Params.offline) $pdfURL }}
       {{- /* Last, after Print, because both answer the same need — a portable
              copy — and Print is the one most readers are looking for.
              Labelled "all docs" on purpose: every other item in this menu acts
