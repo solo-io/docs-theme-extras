@@ -230,11 +230,29 @@ test.describe("search.html: a transient CDN fetch failure falls back to a runtim
     ).toBeGreaterThan(0);
   });
 
+  // An offline build (`params.offline`) is the one exception: its readers have
+  // no route to the CDN, so the runtime fallback would leave search silently
+  // dead, and failing the build is the right outcome. That errorf sits in its
+  // own `if site.Params.offline` block inside this branch. Cut that block out
+  // before checking, so the check still catches an errorf that any other
+  // build would reach.
+  const OFFLINE_BLOCK = /\{\{-?\s*if site\.Params\.offline\s*-?\}\}[\s\S]*?\{\{-?\s*end\s*-?\}\}/g;
+  const offlineBlocks = errBranch.match(OFFLINE_BLOCK) ?? [];
+  const nonOfflineBranch = errBranch.replace(OFFLINE_BLOCK, "");
+
   test("does not errorf (fail the build) on a transient fetch failure", () => {
     expect(
-      errBranch.includes("errorf"),
-      "the remote-fetch failure branch still calls errorf — a transient CDN error will fail the whole build",
+      nonOfflineBranch.includes("errorf"),
+      "the remote-fetch failure branch still calls errorf outside the params.offline guard — a transient CDN error will fail the whole build",
     ).toBe(false);
+  });
+
+  test("the only errorf on that branch is the offline build's, behind params.offline", () => {
+    const guardedErrorfs = offlineBlocks.filter((b) => b.includes("errorf"));
+    expect(
+      guardedErrorfs.length,
+      "expected exactly one errorf, inside an `if site.Params.offline` block",
+    ).toBe(1);
   });
 
   test("warns and emits a runtime CDN <script> fallback pointing at the same pinned URL", () => {
