@@ -1,0 +1,49 @@
+# OFFLINE BUILD (`params.offline`).
+#
+# An OVERLAY on hugo-oss.toml, built as
+#
+#   hugo --config hugo-oss.toml,hugo-offline.toml
+#
+# It turns on `params.offline`, the setting a consumer uses to build a second
+# copy of its site for readers on an air-gapped network, and checks that the
+# theme's own output loads nothing from another host: no Google Fonts, the
+# bundled font faces instead, no "Open in …", docs MCP or PDF download menu
+# items, and a consumer font listed in `params.offlineFonts`.
+#
+# WHY AN OVERLAY. The setting changes the <head> and the Copy as Markdown menu
+# of every page. Set on hugo-oss.toml it would move those under the assertions
+# the branded builds already carry, and the point of the setting is that a site
+# that does not set it is unchanged, which those builds go on proving.
+#
+# Built by `make build-offline`; asserted by tests/offline.spec.ts, which reads
+# public-offline/ directly and skips when it is absent.
+publishDir = "public-offline/test"
+
+[params]
+  offline = true
+
+  # The book stays on (hugo-oss.toml sets buildBook). The PDF download item
+  # renders only on a tree that builds a book, so with the book off the spec's
+  # "no PDF item" check would pass whether or not the offline guard works.
+  # book.html itself is the PDF renderer's input, not a page a reader opens,
+  # and it loads Paged.js from a CDN for that renderer; the spec's scan for
+  # requests to other hosts skips it. A consumer's offline build leaves the
+  # book off (kgateway-oss builds it only under HUGO_PARAMS_BUILDBOOK).
+
+  # The overlay also sets a PDF download, which the OSS fixture does not, so
+  # the spec can show that the offline build drops the item even when the
+  # site configures one.
+  [params.pdfDownload]
+    distribution = "oss"
+    product = "test"
+
+  # A consumer's own font, standing in for kgateway-oss's Figtree. Any woff2
+  # under assets/ will do: the spec checks the face is written and the file is
+  # published, not what the glyphs look like.
+  [[params.offlineFonts]]
+    family = "Fixture Offline Sans"
+    style = "normal"
+    weight = "300 700"
+    [[params.offlineFonts.files]]
+      path = "fonts/offline/open-sans-latin-wght-normal.woff2"
+      unicodeRange = "U+0000-00FF"
