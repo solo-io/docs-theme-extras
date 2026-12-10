@@ -287,9 +287,18 @@
         ? "Showing " + shown + (shown === 1 ? " release" : " releases") + ", " + from.version + " through " + to.version + "."
         : "";
       if (writeUrl && window.history && history.replaceState) {
+        // Both ends go in the URL, or neither. A link that names only one end
+        // was written before the default range followed the docs version
+        // (v0.7.x), when the missing end meant the oldest or newest release;
+        // the restore below still reads it that way.
         var url = new URL(window.location.href);
-        if (from !== start) url.searchParams.set("from", from.version); else url.searchParams.delete("from");
-        if (to !== end) url.searchParams.set("to", to.version); else url.searchParams.delete("to");
+        if (from !== start || to !== end) {
+          url.searchParams.set("from", from.version);
+          url.searchParams.set("to", to.version);
+        } else {
+          url.searchParams.delete("from");
+          url.searchParams.delete("to");
+        }
         history.replaceState(history.state, "", url.toString());
       }
     }
@@ -307,10 +316,20 @@
       apply(true);
     });
 
-    // Restore a shared link. Unknown versions fall back to the full list.
+    // Restore a shared link. An end the link does not name, or names with a
+    // version that is not on the page, is the oldest or newest release, which
+    // is what a one-ended v0.7.x link meant. A link that names no known
+    // version keeps the default range.
     var params = new URLSearchParams(window.location.search);
-    if (byVersion[params.get("from")]) fromSel.value = params.get("from");
-    if (byVersion[params.get("to")]) toSel.value = params.get("to");
+    var linkFrom = byVersion[params.get("from")];
+    var linkTo = byVersion[params.get("to")];
+    if (linkFrom || linkTo) {
+      fromSel.value = (linkFrom || oldest).version;
+      toSel.value = (linkTo || newest).version;
+      // A link whose ends are the wrong way round shows the one release it
+      // starts from, not an empty page.
+      if (byVersion[toSel.value].rank < byVersion[fromSel.value].rank) toSel.value = fromSel.value;
+    }
     apply(false);
   }
 

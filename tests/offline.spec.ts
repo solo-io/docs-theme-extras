@@ -63,6 +63,8 @@ function foreignLoads(html: string): Array<{ tag: string; url: string }> {
     for (const u of m[0].matchAll(ATTR_URL)) out.push({ tag, url: u[1] });
   }
   for (const m of html.matchAll(/url\(\s*["']?((?:https?:)?\/\/[^"')\s]+)/gi)) out.push({ tag: "css url()", url: m[1] });
+  // The openapi shortcode's viewers fetch the spec from these at page load.
+  for (const m of html.matchAll(/\bdata-(?:spec|openapi)-url\s*=\s*"?((?:https?:)?\/\/[^"\s>]+)/gi)) out.push({ tag: "openapi spec", url: m[1] });
   return out;
 }
 
@@ -176,6 +178,32 @@ test.describe("params.offline font files (source)", () => {
     for (const f of files) {
       expect(fs.existsSync(path.join(REPO, "assets", f)), `assets/${f}`).toBe(true);
     }
+  });
+});
+
+// The openapi shortcode fetches its viewer assets and a `url` spec at build
+// time, and an ordinary build falls back to cdnjs or the spec's host at page
+// load when a fetch fails. The fixture's fetches succeed and its specs use
+// `src`, so the built pages cannot show that an offline build refuses those
+// fallbacks. Check at source that every fallback is guarded.
+test.describe("params.offline openapi fallbacks (source)", () => {
+  const SHORTCODE = path.join(REPO, "layouts", "_shortcodes", "openapi.html");
+  test.skip(!fs.existsSync(SHORTCODE), "openapi.html not present (consumer target)");
+
+  test("every CDN fallback fails an offline build instead", () => {
+    const src = fs.readFileSync(SHORTCODE, "utf8");
+    for (const v of ["cssUrl", "bundleUrl", "presetUrl", "scalarUrl"]) {
+      expect(src, `offline errorf for $${v}`).toMatch(
+        new RegExp(`\\{\\{ if site\\.Params\\.offline \\}\\}\\{\\{ errorf [^\\n]*\\$${v} \\}\\}\\{\\{ end \\}\\}`),
+      );
+    }
+  });
+
+  test("a `url` spec is served from the site, or the offline build fails", () => {
+    const src = fs.readFileSync(SHORTCODE, "utf8");
+    expect(src).toMatch(
+      /\{\{ if site\.Params\.offline \}\}\s*\{\{ with \$specResource \}\}\{\{ \$url = \.RelPermalink \}\}\{\{ else \}\}\{\{ errorf /,
+    );
   });
 });
 

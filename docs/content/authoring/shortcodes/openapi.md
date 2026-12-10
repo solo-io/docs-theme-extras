@@ -63,6 +63,12 @@ so the page works even when the build cannot reach the network. The docs
 CSP allows cdnjs for scripts but not for styles, so a fallback render works
 but loses Swagger's stylesheet. The fallback also loads without SRI.
 
+An offline build (`site.Params.offline`) has no such fallback, because
+its readers cannot reach cdnjs or the spec's host. A failed fetch of a
+viewer asset or of a `url` spec fails the build instead, and a `url` spec
+that was fetched is published with the site, so the viewer loads it from
+the site's own origin.
+
 Swagger UI's own assets are already minified upstream and are deliberately
 NOT run through `resources.Minify`. Re-minifying webpack-bundled JS can
 rename internal identifiers and leave `SwaggerUIBundle` undefined at

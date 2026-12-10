@@ -49,6 +49,9 @@
     "Show all" widens the range to every release on the page. "Reset" goes
     back to the default range. Only a choice that differs from the default
     is written to `?from=&to=`, so the filtered view can be shared as a link.
+    Both ends are written, even when only one changed. A link that names one
+    end, which v0.7.x wrote, reads the other end as the oldest or newest
+    release, as it did then.
 
     For the `render` shortcode's JSON changelogs (Gloo Gateway, GME), use that
     shortcode's own "Compare versions" view instead.
