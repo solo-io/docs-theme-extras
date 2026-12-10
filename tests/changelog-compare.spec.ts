@@ -106,10 +106,66 @@ test.describe("changelog-compare", () => {
     await expect(page.locator(".changelog-compare-toolbar")).toBeVisible();
   });
 
+  test("a page version that is not a number (v2) keeps the oldest-to-newest default", async ({ page }) => {
+    await page.goto(PAGE);
+    // book-version.html resolves /test/v2/ to "v2", which names no release line.
+    await expect(page.locator(".changelog-compare-status")).toBeHidden();
+    await expect(page.getByRole("button", { name: "Show all" })).toBeHidden();
+  });
+
   test("filtered releases drop out of the on-page TOC too", async ({ page }) => {
     await page.goto(`${PAGE}?from=2.4.0`);
     const tocLink = page.locator('nav a[href="#230"], aside a[href="#230"]').first();
     if ((await tocLink.count()) === 0) test.skip(true, "fixture TOC does not list h3 headings");
     await expect(tocLink).toBeHidden();
+  });
+});
+
+// The default range is the page's docs version line (or the shortcode's
+// `from`): its first stable release through its newest release. A reader on
+// the newest docs no longer lands on the oldest rc, and a reader on an older
+// line does not get the next line's releases.
+const FROM_PAGE = "/test/v2/changelog-compare-from/";
+
+function fromPageBuilt(): boolean {
+  try {
+    return fs.existsSync(target.fileForUrl(FROM_PAGE));
+  } catch {
+    return false;
+  }
+}
+
+test.describe("changelog-compare default range", () => {
+  test.skip(!fromPageBuilt(), `${FROM_PAGE} is not in this build`);
+
+  test("covers only the line: first stable release through its newest", async ({ page }) => {
+    await page.goto(FROM_PAGE);
+    // 2.4.0, not 2.4.0-beta.1; 2.4.1, not 2.5.0 from the next line.
+    await expect(page.locator('[data-compare="from"]')).toHaveValue("2.4.0");
+    await expect(page.locator('[data-compare="to"]')).toHaveValue("2.4.1");
+    expect(await visibleReleases(page)).toEqual(["2.4.1", "2.4.0"]);
+    await expect(page.locator(".content h2", { hasText: "v2.5" })).toBeHidden();
+    await expect(page.locator(".changelog-compare-status")).toHaveText(
+      "Showing 2 releases, 2.4.0 through 2.4.1.",
+    );
+    // The default range is not a choice, so it stays out of the URL.
+    expect(new URL(page.url()).search).toBe("");
+    await expect(page.getByRole("button", { name: "Reset" })).toBeHidden();
+  });
+
+  test("Show all widens to every release, and Reset returns to the default", async ({ page }) => {
+    await page.goto(FROM_PAGE);
+    await page.getByRole("button", { name: "Show all" }).click();
+    expect(await visibleReleases(page)).toEqual(["2.5.0", "2.4.1", "2.4.0", "2.4.0-beta.1", "2.3.1", "2.3.0"]);
+    expect(new URL(page.url()).search).toBe("?from=2.3.0&to=2.5.0");
+    await expect(page.getByRole("button", { name: "Show all" })).toBeHidden();
+    await page.getByRole("button", { name: "Reset" }).click();
+    expect(await visibleReleases(page)).toEqual(["2.4.1", "2.4.0"]);
+    expect(new URL(page.url()).search).toBe("");
+  });
+
+  test("a shared ?from= link still wins over the default", async ({ page }) => {
+    await page.goto(`${FROM_PAGE}?from=2.3.1`);
+    await expect(page.locator('[data-compare="from"]')).toHaveValue("2.3.1");
   });
 });
