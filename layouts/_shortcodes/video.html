@@ -234,6 +234,7 @@
 {{- end -}}
 {{- $players := slice -}}
 {{- $notOnHost := false -}}
+{{- $offlineHosted := false -}}
 {{- /* The folder on the host for this page's docs version. It is named by the
      release line, "2026.12" for 2026.12.0 or "2.3" for 2.3.x, so a patch
      release keeps its recordings and a new line starts a new folder with no
@@ -328,6 +329,21 @@
       {{- if $defaultPoster }}{{ $poster = $defaultPoster.RelPermalink }}{{ end -}}
     {{- end -}}
   {{- end -}}
+  {{- /* An offline build (`params.offline`) is read on a network with no route
+       to another host, so a recording from a full URL or from
+       params.videos.baseURL cannot play there, and a player for it is a dead
+       box. Leave it out, like a video the host does not have. A recording
+       under assets/ is part of the site and still plays; a poster given as a
+       full URL is dropped from it, and the player shows its first frame. */ -}}
+  {{- if site.Params.offline -}}
+    {{- if $hosted -}}
+      {{- $url = "" -}}
+      {{- $poster = "" -}}
+      {{- if eq $i 0 }}{{ $offlineHosted = true }}{{ end -}}
+    {{- else if findRE $isURL $poster -}}
+      {{- $poster = "" -}}
+    {{- end -}}
+  {{- end -}}
   {{- $players = $players | append (dict "url" $url "poster" $poster) -}}
 {{- end -}}
 {{- $light := index $players 0 -}}
@@ -338,6 +354,10 @@
   {{- /* Not a warning: this is the expected state while one site has a
        recording and another does not. The comment makes it findable. */ -}}
   {{- printf "<!-- video %q is not on this site's videos host%s -->" $src (cond (ne $versionFolder "") (printf " in %q" $versionFolder) "") | safeHTML -}}
+{{- else if $offlineHosted -}}
+  {{- /* Not a warning: an offline build leaves every hosted recording out on
+       purpose. The comment makes it findable. */ -}}
+  {{- printf "<!-- video %q is hosted on another site and left out of this offline build -->" $src | safeHTML -}}
 {{- else if not $light.url -}}
   {{- if $usable }}{{ warnf "video shortcode: %q is not a URL, is not under assets/, and the site sets no params.videos.baseURL (page %s)" $src $where }}{{ end -}}
 {{- else -}}
