@@ -23,8 +23,14 @@
  *
  * Range semantics are "changes from A through B": A, B, and every release
  * between them, both ends included. Both dropdowns default to real version
- * numbers, the oldest and newest on the page. The selection is mirrored to ?from=&to= (query, not
- * hash, so it never collides with heading anchors or anchor-landing.js).
+ * numbers. "From" is the first release of the page's docs version line
+ * (data-page-version, "2026.7.1" -> v2026.7.0), or the shortcode's `from`
+ * (data-default-from). "Through" is the newest release of that same line
+ * ("2026.11.1" -> v2026.11.1-patch.1). When neither matches a release, the
+ * default is the whole page, oldest through newest. Before that, "from" was always the oldest, so a
+ * reader on the newest docs landed on a years-old rc. A selection that differs
+ * from the default is mirrored to ?from=&to= (query, not hash, so it never
+ * collides with heading anchors or anchor-landing.js).
  */
 (function () {
   "use strict";
@@ -68,6 +74,52 @@
   function numeric(text) {
     var m = RELEASE.exec(text);
     return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [0, 0, 0];
+  }
+
+  /** "2026.7.1", "v2.3.x", "2.4" -> [2026, 7]; anything else -> null. */
+  function lineOf(text) {
+    var m = /^v?(\d+)\.(\d+)(?:\.|$)/.exec(text || "");
+    return m ? [Number(m[1]), Number(m[2])] : null;
+  }
+
+  /**
+   * The default "from" release. `wanted` is the shortcode's `from`, else the
+   * page's docs version. An exact release wins (only for an explicit `from`;
+   * the page version always means its whole line), then the oldest STABLE
+   * release of that line, then the line's oldest prerelease, then null.
+   */
+  function defaultFromRelease(ordered, byVersion, wanted, exact) {
+    if (!wanted || wanted === "oldest") return null;
+    if (exact) {
+      var bare = wanted.replace(/^v/, "");
+      if (byVersion[bare]) return byVersion[bare];
+      if (byVersion["v" + bare]) return byVersion["v" + bare];
+    }
+    var line = lineOf(wanted);
+    if (!line) return null;
+    var inLine = ordered.filter(function (r) {
+      var n = numeric(r.version);
+      return n[0] === line[0] && n[1] === line[1];
+    });
+    if (!inLine.length) return null;
+    // `ordered` is newest first, so the oldest of the line is the last one.
+    var stable = inLine.filter(function (r) { return /^v?\d+\.\d+\.\d+$/.test(r.version); });
+    return (stable.length ? stable : inLine)[(stable.length ? stable : inLine).length - 1];
+  }
+
+  /**
+   * The default "through" release: the newest release in `start`'s line,
+   * patches and prereleases included (2026.11.0 -> v2026.11.1-patch.1). A
+   * reader on the 2026.11.1 docs wants that line's changes, not the releases
+   * of the next line, which have docs of their own.
+   */
+  function defaultToRelease(ordered, start) {
+    var line = numeric(start.version);
+    for (var i = 0; i < ordered.length; i++) {
+      var n = numeric(ordered[i].version);
+      if (n[0] === line[0] && n[1] === line[1]) return ordered[i];
+    }
+    return start;
   }
 
   function cmp(a, b) {
@@ -175,11 +227,13 @@
       fromSel.appendChild(el("option", { value: r.version }, r.version));
       toSel.appendChild(el("option", { value: r.version }, r.version));
     });
+    var showAll = el("button", { type: "button", class: "changelog-compare-reset changelog-compare-all" }, "Show all");
     var reset = el("button", { type: "button", class: "changelog-compare-reset" }, "Reset");
     fromLabel.appendChild(fromSel);
     toLabel.appendChild(toSel);
     bar.appendChild(fromLabel);
     bar.appendChild(toLabel);
+    bar.appendChild(showAll);
     bar.appendChild(reset);
     var status = el("p", { class: "changelog-compare-status", "aria-live": "polite" });
     holder.appendChild(bar);
@@ -188,10 +242,18 @@
 
     var newest = ordered[0];
     var oldest = ordered[ordered.length - 1];
-    fromSel.value = oldest.version;
+    var explicitFrom = holder.getAttribute("data-default-from");
+    var start = explicitFrom
+      ? defaultFromRelease(ordered, byVersion, explicitFrom.trim(), true)
+      : defaultFromRelease(ordered, byVersion, holder.getAttribute("data-page-version"), false);
+    // No version line matched: the default is the whole page, as before.
+    var end = start ? defaultToRelease(ordered, start) : newest;
+    start = start || oldest;
+    fromSel.value = start.version;
+    toSel.value = end.version;
 
     function syncToOptions() {
-      var from = byVersion[fromSel.value] || oldest;
+      var from = byVersion[fromSel.value] || start;
       Array.prototype.forEach.call(toSel.options, function (o) {
         o.disabled = byVersion[o.value].rank < from.rank;
       });
@@ -200,8 +262,8 @@
 
     function apply(writeUrl) {
       syncToOptions();
-      var from = byVersion[fromSel.value] || oldest;
-      var to = byVersion[toSel.value] || newest;
+      var from = byVersion[fromSel.value] || start;
+      var to = byVersion[toSel.value] || end;
       var shown = 0;
       releases.forEach(function (r) {
         var on = r.rank >= from.rank && r.rank <= to.rank;
@@ -213,24 +275,35 @@
         var on = g.members.length === 0 || g.members.some(function (r) { return r.visible; });
         g.els.forEach(function (e) { e.classList.toggle(HIDDEN, !on); });
       });
+      // The status line shows whenever anything is hidden, including on the
+      // default range of a versioned page, so a reader who searches the page
+      // for an older release knows why it is missing.
       var filtered = from !== oldest || to !== newest;
-      reset.hidden = !filtered;
+      // When the default IS the whole page, "Show all" would do what "Reset"
+      // does, so only "Reset" is offered, as before this option existed.
+      showAll.hidden = !filtered || (start === oldest && end === newest);
+      reset.hidden = from === start && to === end;
       status.textContent = filtered
         ? "Showing " + shown + (shown === 1 ? " release" : " releases") + ", " + from.version + " through " + to.version + "."
         : "";
       if (writeUrl && window.history && history.replaceState) {
         var url = new URL(window.location.href);
-        if (from !== oldest) url.searchParams.set("from", from.version); else url.searchParams.delete("from");
-        if (to !== newest) url.searchParams.set("to", to.version); else url.searchParams.delete("to");
+        if (from !== start) url.searchParams.set("from", from.version); else url.searchParams.delete("from");
+        if (to !== end) url.searchParams.set("to", to.version); else url.searchParams.delete("to");
         history.replaceState(history.state, "", url.toString());
       }
     }
 
     fromSel.addEventListener("change", function () { apply(true); });
     toSel.addEventListener("change", function () { apply(true); });
-    reset.addEventListener("click", function () {
+    showAll.addEventListener("click", function () {
       fromSel.value = oldest.version;
       toSel.value = newest.version;
+      apply(true);
+    });
+    reset.addEventListener("click", function () {
+      fromSel.value = start.version;
+      toSel.value = end.version;
       apply(true);
     });
 

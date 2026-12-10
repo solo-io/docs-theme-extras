@@ -24,6 +24,14 @@ deliberately, one PR at a time. Never use floating refs in production hugo confi
 
 ---
 
+## [Unreleased]
+
+### Change — `changelog-compare` starts at the page's docs version, not the oldest release (`layouts/_shortcodes/changelog-compare.html`, `assets/js/changelog-compare.js`, `tests/changelog-compare.spec.ts`)
+
+The "Changes from" dropdown always defaulted to the oldest release on the page. On the agentgateway enterprise changelog that is `v2.2.0-rc.1`, a pre-calver prerelease from before the kgateway split, so a reader on the newest docs landed on the oldest and least relevant entry ([production page](https://docs.solo.io/agentgateway/kubernetes/latest/release-notes/changelog/)). The default range is now the page's docs version line, taken from `releaseVersion`, else `version`, of the page's `params.versions` entry through `utils/book-version.html`. "From" is the line's first stable release and "Through" is the line's newest release, so a reader does not get the next line's releases, which have docs of their own. On agentgateway, `latest` (2026.12.1) opens at v2026.12.0 through v2026.12.1, a 2026.11.1 tree at v2026.11.0 through v2026.11.1-patch.1, a 2026.7.1 tree at v2026.7.0 through v2026.7.1-patch.7, and 2.3.x at v2.3.0 (not v2.3.0-rc.1) through v2.3.8. A version that is not a number (`main`, `v2`) or that names no release line on the page, such as the gloo-operator changelog inside the istio docs, keeps the old oldest-to-newest default. A new `from` parameter overrides the default with a release or a release line, ending at the newest release of that line, or `oldest` to restore the old behavior. Because the default view can now hide releases, the status line also shows on the default range, and a new "Show all" button widens the range to every release; "Reset" returns to the default. Only a range that differs from the default is written to `?from=&to=`. Verified with `tests/changelog-compare.spec.ts` on both fixture brands (new fixture page `changelog-compare-from.md`), and with a local docs hub agentgateway build against this branch, with the shortcode added to the 2026.11.1, 2026.7.1, and 2.3.x changelogs. A Minor change, because consumers that do nothing see a different default range: agentgateway, agentregistry, kagent, and kgateway in the docs hub.
+
+---
+
 ## [0.7.1] — 2026-12-04
 
 ### Fix — the `video` shortcode could fail a site build at random (`layouts/_shortcodes/video.html`)
