@@ -50,6 +50,12 @@
     CSP allows cdnjs for scripts but not for styles, so a fallback render works
     but loses Swagger's stylesheet. The fallback also loads without SRI.
 
+    An offline build (`site.Params.offline`) has no such fallback, because
+    its readers cannot reach cdnjs or the spec's host. A failed fetch of a
+    viewer asset or of a `url` spec fails the build instead, and a `url` spec
+    that was fetched is published with the site, so the viewer loads it from
+    the site's own origin.
+
     Swagger UI's own assets are already minified upstream and are deliberately
     NOT run through `resources.Minify`. Re-minifying webpack-bundled JS can
     rename internal identifiers and leave `SwaggerUIBundle` undefined at
@@ -93,6 +99,11 @@
 {{ else if $url }}
   {{ $specAttempt := try (resources.GetRemote $url (dict "timeout" "15s")) }}
   {{ with $specAttempt.Err }}{{ warnf "openapi: failed to fetch spec %q: %s" $url . }}{{ else }}{{ $specResource = $specAttempt.Value }}{{ end }}
+  {{/* An offline build (`params.offline`) serves the spec from the site,
+       because its readers cannot reach the spec's host. */}}
+  {{ if site.Params.offline }}
+    {{ with $specResource }}{{ $url = .RelPermalink }}{{ else }}{{ errorf "openapi: could not fetch spec %q at build time. An offline build (params.offline) cannot load it from another host at runtime; rerun the build. %s" $url $.Position }}{{ end }}
+  {{ end }}
 {{ end }}
 
 {{ $info := dict }}
@@ -112,6 +123,7 @@
   {{ $f := . | resources.Fingerprint }}
   <link rel="stylesheet" href="{{ $f.RelPermalink }}" integrity="{{ $f.Data.Integrity }}">
 {{ else }}
+  {{ if site.Params.offline }}{{ errorf "openapi: could not fetch %s at build time. An offline build (params.offline) cannot fall back to the CDN at runtime; rerun the build." $cssUrl }}{{ end }}
   {{ warnf "openapi: swagger CSS fetch failed, loading from CDN: %s" $cssUrl }}
   <link rel="stylesheet" href="{{ $cssUrl }}">
 {{ end }}
@@ -131,6 +143,7 @@
   {{ $f := . | resources.Fingerprint }}
   <script src="{{ $f.RelPermalink }}" integrity="{{ $f.Data.Integrity }}"></script>
 {{ else }}
+  {{ if site.Params.offline }}{{ errorf "openapi: could not fetch %s at build time. An offline build (params.offline) cannot fall back to the CDN at runtime; rerun the build." $bundleUrl }}{{ end }}
   {{ warnf "openapi: swagger bundle fetch failed, loading from CDN: %s" $bundleUrl }}
   <script src="{{ $bundleUrl }}"></script>
 {{ end }}
@@ -140,6 +153,7 @@
   {{ $f := . | resources.Fingerprint }}
   <script src="{{ $f.RelPermalink }}" integrity="{{ $f.Data.Integrity }}"></script>
 {{ else }}
+  {{ if site.Params.offline }}{{ errorf "openapi: could not fetch %s at build time. An offline build (params.offline) cannot fall back to the CDN at runtime; rerun the build." $presetUrl }}{{ end }}
   {{ warnf "openapi: swagger preset fetch failed, loading from CDN: %s" $presetUrl }}
   <script src="{{ $presetUrl }}"></script>
 {{ end }}
@@ -371,6 +385,8 @@
   {{ $f := . | resources.Fingerprint }}
   {{ $scalarSrc = $f.RelPermalink }}
   {{ $scalarIntegrity = $f.Data.Integrity }}
+{{ else }}
+  {{ if site.Params.offline }}{{ errorf "openapi: could not fetch %s at build time. An offline build (params.offline) cannot fall back to the CDN at runtime; rerun the build." $scalarUrl }}{{ end }}
 {{ end }}
 {{ $scalarId := printf "openapi-scalar-%d" .Ordinal }}
 <div class="openapi-container openapi-scalar">

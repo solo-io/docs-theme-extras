@@ -168,4 +168,26 @@ test.describe("changelog-compare default range", () => {
     await page.goto(`${FROM_PAGE}?from=2.3.1`);
     await expect(page.locator('[data-compare="from"]')).toHaveValue("2.3.1");
   });
+
+  test("changing one end writes both ends, so the link reopens the same range", async ({ page }) => {
+    await page.goto(FROM_PAGE);
+    await page.selectOption('[data-compare="to"]', "2.4.0");
+    expect(new URL(page.url()).search).toBe("?from=2.4.0&to=2.4.0");
+    await page.reload();
+    expect(await visibleReleases(page)).toEqual(["2.4.0"]);
+  });
+
+  test("a v0.7.x link that names only ?to= still starts at the oldest release", async ({ page }) => {
+    // Before the default followed the docs version, a missing `from` meant the
+    // oldest release. Reading it as the new default (2.4.0) would start the
+    // range after its end and show nothing.
+    await page.goto(`${FROM_PAGE}?to=2.3.1`);
+    await expect(page.locator('[data-compare="from"]')).toHaveValue("2.3.0");
+    expect(await visibleReleases(page)).toEqual(["2.3.1", "2.3.0"]);
+  });
+
+  test("a link whose ends are the wrong way round shows its from release, not an empty page", async ({ page }) => {
+    await page.goto(`${FROM_PAGE}?from=2.4.1&to=2.3.0`);
+    expect(await visibleReleases(page)).toEqual(["2.4.1"]);
+  });
 });
