@@ -113,17 +113,50 @@ test("an open tooltip slides under the sticky navbar on scroll", async ({ page }
 // A term narrower than its tooltip (kagent's "A2A" is 28px wide) is left from
 // its side on a diagonal path toward Learn more, outside the gap bridge.
 test("the tooltip survives a diagonal path that leaves the term from its side", async ({ page }) => {
+  // Each mouse step is a round trip to the browser. On a slow CI runner the
+  // real path took longer than HIDE_DELAY, so the tooltip hid before the
+  // pointer arrived (WebKit, both tries). A fake clock fixes the path's time.
+  await page.clock.install();
+  await page.goto(PAGE);
+  await page.mouse.move(0, 0);
   const term = page.locator(TERM).filter({ hasText: "proxy layer" });
   const tip = term.locator(".tooltip-content");
   await term.hover();
   await expect(tip).toBeVisible();
   const trigger = (await term.boundingBox())!;
   const link = (await tip.getByRole("link", { name: "Learn more" }).boundingBox())!;
-  // Step off the term's left edge at its own height, then into the link.
-  await page.mouse.move(trigger.x - 4, trigger.y + trigger.height / 2);
-  await page.mouse.move(link.x + link.width / 2, link.y + link.height / 2, { steps: 4 });
-  await page.waitForTimeout(HIDE_WAIT);
+  // Step off the term's left edge at its own height, then into the link in
+  // four moves of 30ms each, which totals 120ms, inside HIDE_DELAY (200ms).
+  const start = { x: trigger.x - 4, y: trigger.y + trigger.height / 2 };
+  const end = { x: link.x + link.width / 2, y: link.y + link.height / 2 };
+  await page.mouse.move(start.x, start.y);
+  const STEPS = 4;
+  for (let i = 1; i <= STEPS; i++) {
+    await page.clock.runFor(30);
+    await page.mouse.move(
+      start.x + ((end.x - start.x) * i) / STEPS,
+      start.y + ((end.y - start.y) * i) / STEPS,
+    );
+  }
+  await page.clock.runFor(HIDE_WAIT);
   await expect(tip, "closed on a diagonal path into the tooltip").toBeVisible();
+});
+
+test("the diagonal-path test would catch a hide that fires mid-path", async ({ page }) => {
+  // Guards the test above: with the same fake clock, a pause longer than
+  // HIDE_DELAY off the term must hide the tooltip. If it does not, the clock
+  // is not driving glossary.js and the test above proves nothing.
+  await page.clock.install();
+  await page.goto(PAGE);
+  await page.mouse.move(0, 0);
+  const term = page.locator(TERM).filter({ hasText: "proxy layer" });
+  const tip = term.locator(".tooltip-content");
+  await term.hover();
+  await expect(tip).toBeVisible();
+  const trigger = (await term.boundingBox())!;
+  await page.mouse.move(trigger.x - 4, trigger.y + trigger.height / 2);
+  await page.clock.runFor(HIDE_WAIT);
+  await expect(tip).toBeHidden();
 });
 
 test("the tooltip still closes when the pointer leaves and does not reach it", async ({ page }) => {
