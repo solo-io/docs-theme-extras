@@ -337,13 +337,14 @@
       const occurred = {};
       const version = result.doc.version || '';
       const isOther = Boolean(currentVersion) && version !== currentVersion;
-      // Only the last MAX_CRUMBS levels, after an ellipsis. Multi-section,
+      // Only the last MAX_CRUMBS levels, with no marker for the cut ones (an
+      // ellipsis took up room and told the reader nothing). Multi-section,
       // multi-version sites have 5-6 levels ("Docs > Agentgateway on
       // Kubernetes > Version 1.8.x > Documentation > ..."), which squeezed
       // every level onto two lines in the dialog's one-row breadcrumb, and
       // the levels nearest the page are the ones that tell results apart.
       const fullCrumbs = result.doc.breadcrumbs || [];
-      const breadcrumbs = fullCrumbs.length > MAX_CRUMBS ? ['…', ...fullCrumbs.slice(-MAX_CRUMBS)] : fullCrumbs;
+      const breadcrumbs = fullCrumbs.slice(-MAX_CRUMBS);
       // Other-version results say which version they are from, first, unless
       // a level that is still shown already names it ("Kgateway 2.1.x",
       // "Version 1.7.x", "Main (in dev)"), which read as the version twice.
