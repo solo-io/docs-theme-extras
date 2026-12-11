@@ -46,9 +46,24 @@
          evaluates both arguments, and `.File` is nil on generated pages. */ -}}
   {{- $title := .LinkTitle -}}
   {{- if and (not $title) .File -}}{{- $title = .File.BaseFileName -}}{{- end -}}
-  {{- $all.SetInMap "routes" .RelPermalink (dict
-      "title" $title
-      "data" (partial "utils/fragments" (dict "context" . "type" $indexType))) -}}
+  {{- $data := partial "utils/fragments" (dict "context" . "type" $indexType) -}}
+  {{- /* A heading with a shortcode in it (`## Install {{< reuse … >}}`) comes
+         back from Hugo's heading list with the shortcode's internal
+         placeholder (`HAHAHUGOSHORTCODE…HBHB`) instead of its output, and the
+         placeholder would show as the result title. Strip it; the heading
+         keeps the rest of its text. */ -}}
+  {{- $clean := dict -}}
+  {{- $dirty := false -}}
+  {{- range $k, $v := $data -}}
+    {{- if strings.Contains $k "HAHAHUGOSHORTCODE" -}}{{- $dirty = true -}}{{- end -}}
+  {{- end -}}
+  {{- if $dirty -}}
+    {{- range $k, $v := $data -}}
+      {{- $clean = merge $clean (dict (replaceRE `\s*HAHAHUGOSHORTCODE\w*?HBHB` "" $k) $v) -}}
+    {{- end -}}
+    {{- $data = $clean -}}
+  {{- end -}}
+  {{- $all.SetInMap "routes" .RelPermalink (dict "title" $title "data" $data) -}}
 {{- end -}}
 
 {{- /* Glossary, as in Hextra's search-data.json. */ -}}

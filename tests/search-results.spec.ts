@@ -2,9 +2,10 @@ import { test, expect, type Page } from "@playwright/test";
 import fs from "node:fs";
 import { target } from "./helpers/target";
 
-// End-to-end search behavior in assets/js/flexsearch.js. search-visible-versions
-// covers the version set the bundle is BUILT with; this covers what a reader sees
-// after typing into the box.
+// End-to-end search behavior in assets/js/flexsearch.js, the search engine
+// behind Hextra's ⌘K search dialog (search-dialog.js, Hextra v0.13+).
+// search-visible-versions covers the version set the bundle is BUILT with; this
+// covers what a reader sees after opening the dialog and typing.
 //
 // WHY THIS EXISTS. On agentgateway.dev (2,805 pages across 10 version trees in one
 // 18.5 MB search-data.json) typing into search froze the page and then showed
@@ -54,11 +55,20 @@ function built(url: string): boolean {
   }
 }
 
+// Hextra's search dialog: a trigger button in the navbar opens a modal
+// <dialog> holding the input and the results list.
+const DIALOG = "#hextra-search-dialog";
+
 async function typeQuery(page: Page, query: string) {
-  const input = page.locator(".hextra-search-input:visible").first();
-  await input.click();
+  await page.locator(".hextra-search-trigger:visible").first().click();
+  const input = page.locator(`${DIALOG} .hextra-search-input`);
+  await expect(input).toBeVisible();
   await input.pressSequentially(query);
   return input;
+}
+
+function resultsList(page: Page) {
+  return page.locator(`${DIALOG} .hextra-search-results`);
 }
 
 test.describe("search results", () => {
@@ -78,19 +88,18 @@ test.describe("search results", () => {
       await page.goto(PAGE);
       await typeQuery(page, "everything");
 
-      const results = page.locator(".hextra-search-results:visible");
+      const results = resultsList(page);
       await expect(
         results.locator('a[href*="/v2/everything/"]').first(),
         "the current version's page never showed up: the keyups that fired before " +
           "the index loaded searched an empty index and nothing re-ran afterwards",
       ).toBeVisible({ timeout: 10_000 });
-      await expect(results.locator(".hextra-search-no-result")).toHaveCount(0);
+      await expect(page.locator(`${DIALOG} .hextra-search-empty`)).toBeHidden();
     });
 
-    test("results don't pop open after the reader has clicked away", async ({ page }) => {
-      // search() awaits the index. If the reader clicks into the article while
-      // it loads, the results were dismissed, and rendering when the load
-      // finishes would open the panel over whatever they moved on to.
+    test("results don't pop the dialog back open after the reader closed it", async ({ page }) => {
+      // search() awaits the index. If the reader closes the dialog while it
+      // loads, the results that land afterwards must not reopen it.
       let loaded = false;
       await page.route(SEARCH_DATA, async (route) => {
         await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -99,15 +108,15 @@ test.describe("search results", () => {
       });
       await page.goto(PAGE);
       await typeQuery(page, "everything");
-      await page.locator("main h1, article h1, h1").first().click();
+      await page.keyboard.press("Escape");
       await expect.poll(() => loaded, { timeout: 10_000 }).toBe(true);
       // Give the pending search() time to finish and (wrongly) render.
       await page.waitForTimeout(500);
 
-      await expect(
-        page.locator(".hextra-search-results:visible"),
-        "the results panel opened after focus had left the search box",
-      ).toHaveCount(0);
+      expect(
+        await page.locator(DIALOG).evaluate((d) => (d as HTMLDialogElement).open),
+        "the search dialog reopened after the reader closed it",
+      ).toBe(false);
     });
 
     test("a failed index load is retried on the next keystroke", async ({ page }) => {
@@ -127,7 +136,12 @@ test.describe("search results", () => {
       });
       // Listen before loading the page: the idle-time preload can be the load
       // that fails, before anything is typed.
-      const failed = page.waitForEvent("console", (m) => m.text().includes("Search index failed to load"));
+      // The idle-time preload logs "Search index failed to load"; a load
+      // started by the dialog itself is logged by search-dialog.js instead.
+      const failed = page.waitForEvent(
+        "console",
+        (m) => m.text().includes("Search index failed to load") || m.text().includes("[hextra-search]"),
+      );
       await page.goto(PAGE);
       // Wait for the failure to land before the next keystroke. A keyup that
       // fires while the failing load is still in flight awaits that same load,
@@ -136,7 +150,7 @@ test.describe("search results", () => {
       await failed;
       await input.press("g");
 
-      const results = page.locator(".hextra-search-results:visible");
+      const results = resultsList(page);
       await expect(
         results.locator('a[href*="/v2/everything/"]').first(),
         "search stayed dead after one failed load of the search data",
@@ -144,7 +158,7 @@ test.describe("search results", () => {
       expect(requests.get(failedUrl), "the file that failed was not fetched again").toBe(2);
     });
 
-    test("the panel says the index is loading instead of staying empty", async ({ page }) => {
+    test("the dialog says the index is loading instead of staying empty", async ({ page }) => {
       let release!: () => void;
       const held = new Promise<void>((resolve) => (release = resolve));
       await page.route(SEARCH_DATA, async (route) => {
@@ -154,15 +168,13 @@ test.describe("search results", () => {
       await page.goto(PAGE);
       await typeQuery(page, "everything");
 
-      const results = page.locator(".hextra-search-results:visible");
-      await expect(
-        results.locator(".hextra-search-loading"),
-        "nothing told the reader the index was still loading",
-      ).toBeVisible({ timeout: 5_000 });
+      const results = resultsList(page);
+      const loading = page.locator(`${DIALOG} .hextra-search-loading`);
+      await expect(loading, "nothing told the reader the index was still loading").toBeVisible({ timeout: 5_000 });
 
       release();
       await expect(results.locator('a[href*="/v2/everything/"]').first()).toBeVisible({ timeout: 10_000 });
-      await expect(results.locator(".hextra-search-loading")).toHaveCount(0);
+      await expect(loading).toBeHidden();
     });
 
     test("the index loads when the page is idle, before the box is focused", async ({ page }) => {
@@ -170,7 +182,34 @@ test.describe("search results", () => {
       await page.goto(PAGE);
       await loaded;
       // Nothing was focused or typed, so only the preload could have asked.
-      await expect(page.locator(".hextra-search-input:focus")).toHaveCount(0);
+      expect(await page.locator(DIALOG).evaluate((d) => (d as HTMLDialogElement).open)).toBe(false);
+    });
+  });
+
+  test.describe("scope line", () => {
+    // Under the input, flexsearch.js names the version being searched, with
+    // its dropdown label, and a site script can add a section
+    // (window.extrasSearchScope.setSection). The fixture's v1/v2 trees read as
+    // unversioned to getVersionFromURL, so only the `main` tree has a version.
+    test("names the current version on a versioned page", async ({ page }) => {
+      test.skip(!built(MAIN_PAGE), `${MAIN_PAGE} is not in this build`);
+      await page.goto(MAIN_PAGE);
+      await page.locator(".hextra-search-trigger:visible").first().click();
+      const line = page.locator(`${DIALOG} .hextra-search-scope`);
+      await expect(line).toBeVisible();
+      await expect(line.locator('[data-scope="version"]')).toHaveText("main (dev)");
+      await expect(line.locator('[data-scope="section"]')).toBeHidden();
+
+      await page.evaluate(() => (window as unknown as { extrasSearchScope: { setSection: (s: string) => void } }).extrasSearchScope.setSection("Kubernetes"));
+      await expect(line.locator('[data-scope="section"]')).toHaveText("Kubernetes");
+    });
+
+    test("is hidden on an unversioned page with no section", async ({ page }) => {
+      test.skip(!built(PAGE), `${PAGE} is not in this build`);
+      await page.goto(PAGE);
+      await page.locator(".hextra-search-trigger:visible").first().click();
+      await expect(page.locator(`${DIALOG} .hextra-search-input`)).toBeVisible();
+      await expect(page.locator(`${DIALOG} .hextra-search-scope`)).toBeHidden();
     });
   });
 
@@ -261,16 +300,23 @@ test.describe("search results", () => {
       return fetched;
     }
 
+    // The versions of every probe page search() returns from this page. The
+    // engine keeps its indexes private, so this asks it through the same API
+    // the dialog uses. A tree that was never downloaded can't be listed, and
+    // the download itself is checked from the network log.
     async function indexedVersions(page: Page): Promise<string[]> {
       // Any render at all means the index is built.
       await expect(
-        page.locator(".hextra-search-results:visible").locator("a, .hextra-search-no-result").first(),
+        page.locator(`${DIALOG} .hextra-search-results a, ${DIALOG} .hextra-search-empty:visible`).first(),
       ).toBeVisible({ timeout: 10_000 });
-      return page.evaluate((q) => {
-        const index = (window as unknown as { pageIndex: { search: Function } }).pageIndex;
-        const hits = index.search(q, { limit: 1000, enrich: true })[0]?.result ?? [];
-        return hits.map((h: { doc: { version: string } }) => h.doc.version);
+      const routes = await page.evaluate(async (q) => {
+        const api = (window as unknown as { hextraSearch: { search: (q: string) => Promise<{ route: string }[]> } }).hextraSearch;
+        return (await api.search(q)).map((g) => g.route);
       }, PROBE);
+      return routes.map((r) => {
+        const t = treeOf(r);
+        return t === "_" ? "" : t;
+      });
     }
 
     test("current-version pages are ranked ahead of other versions before the cap", async ({ page }) => {
@@ -287,10 +333,10 @@ test.describe("search results", () => {
       await page.goto(MAIN_PAGE);
       await typeQuery(page, PROBE);
 
-      const results = page.locator(".hextra-search-results:visible");
+      const results = resultsList(page);
       // The other tree loads after the current one. Wait for it, so the
       // ranking is checked with the crowd in the index.
-      await expect(results.locator("summary", { hasText: "Other versions" })).toBeVisible({ timeout: 10_000 });
+      await expect(results.locator('a[href*="/test/9.8.x/probe-"]').first()).toBeVisible({ timeout: 10_000 });
       await expect(
         results.locator('a[href*="/test/main/probe-current"]').first(),
         "the current-version page was cut: the page search capped at maxPageResults " +
@@ -309,7 +355,7 @@ test.describe("search results", () => {
       await page.goto(MAIN_PAGE);
       await typeQuery(page, PROBE);
 
-      const results = page.locator(".hextra-search-results:visible");
+      const results = resultsList(page);
       await expect(
         results.locator('a[href*="/test/main/probe-current"]').first(),
         "the probe page was dropped: the section lookup used FlexSearch's default " +
@@ -352,7 +398,7 @@ test.describe("search results", () => {
       const versions = await indexedVersions(page);
       expect(versions).toEqual(expect.arrayContaining(["main", "9.9.x"]));
       await expect(
-        page.locator(".hextra-search-results:visible").locator('a[href*="/test/9.9.x/probe-hidden"]').first(),
+        resultsList(page).locator('a[href*="/test/9.9.x/probe-hidden"]').first(),
         "a page from a version outside the dropdown vanished from an unversioned page's results",
       ).toBeVisible();
     });
@@ -375,7 +421,7 @@ test.describe("search results", () => {
       await page.goto(MAIN_PAGE);
       await typeQuery(page, PROBE);
 
-      const results = page.locator(".hextra-search-results:visible");
+      const results = resultsList(page);
       await expect(
         results.locator('a[href*="/test/main/probe-current"]').first(),
         "search waited for every tree instead of only the current one",
@@ -384,9 +430,14 @@ test.describe("search results", () => {
 
       release();
       await expect(
-        results.locator("summary", { hasText: "Other versions" }),
+        results.locator('a[href*="/test/9.8.x/probe-other"]').first(),
         "the open results did not pick up the other tree when it landed",
       ).toBeVisible({ timeout: 10_000 });
+      // Other-version results come after the current version's and name
+      // their version first in the breadcrumb.
+      const hrefs = await results.locator("li > a").evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? ""));
+      expect(hrefs.findIndex((h) => h.includes("/9.8.x/"))).toBeGreaterThan(hrefs.findIndex((h) => h.includes("/main/probe-current")));
+      await expect(results.locator("li", { has: page.locator('a[href*="/9.8.x/probe-other"]') }).locator(".hextra-search-crumb")).toContainText("9.8.x");
     });
   });
 });

@@ -1,6 +1,18 @@
-{{- /* Simplified render-link that avoids .PageInner/.RelPermalink calls
-       which fail inside RenderString context (nested reuse shortcodes).
-       Uses relURL for internal links instead of page resolution. */ -}}
+{{- /* Simplified render-link: internal links go through relURL instead of
+       Hextra's page lookup (`GetPage` / `Resources.Get` per link).
+
+       WHY, MEASURED. This file used to say the lookup fails inside RenderString
+       (nested reuse shortcodes). It does not: with Hextra v0.13's stock hook,
+       agentgateway-oss-website and kgateway-oss both build cleanly. What the
+       lookup costs is time. agentgateway-oss-website took 55.5 s with the
+       stock hook and 46 s with this one (2026-12-11, Hugo 0.160.1), and the
+       links came out the same on 5,181 of 5,197 pages. On the other 16 the
+       stock hook adds the trailing slash to a link written without one
+       (`.../global#cleanup` → `.../global/#cleanup`), which saves a redirect.
+       Not worth a 20% slower build; revisit if Hextra makes the lookup cheaper.
+
+       Also not here: v0.13's resolution of page-relative `.md` links to clean
+       URLs (one use across the consumers when checked). */ -}}
 {{- $dest := .Destination -}}
 
 {{- if and $dest (hasPrefix $dest "/") -}}

@@ -25,6 +25,7 @@ testTypeCredentialedDescription: テスト用アカウントを使用して、�
 
 # Search panel (assets/js/flexsearch.js).
 searchLoading: 検索を読み込んでいます…
+searchScope: 検索対象
 
 # Landing and guide shortcodes and the product sub-nav.
 latestRelease: 最新リリース

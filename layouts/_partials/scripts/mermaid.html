@@ -1,4 +1,12 @@
-{{- /* Mermaid */ -}}
+{{- /* Mermaid — SHADOWS Hextra v0.13's _partials/scripts/mermaid.html.
+
+       Rendering follows upstream v0.13: only visible diagrams render, the rest
+       render when revealed, and renders queue one after another. On top of
+       that, extras keeps: a pinned Mermaid version with an unpkg fallback, a
+       15 s fetch timeout and a readable 404 error (download section), plus
+       legible dark-theme sequence diagrams, a wait for web fonts, the
+       inflated-viewBox repair (reframe) and a deferred first render in
+       background tabs (script section). Keep in sync on module bumps. */ -}}
 
 {{- $mermaidBase := "" -}}
 {{- $useDefaultCdn := true -}}
@@ -143,53 +151,71 @@
     };
 
     const fontsReady = (document.fonts && document.fonts.ready) || Promise.resolve();
-    const renderAll = () => {
-      // Wait for web fonts so text is measured at its final width, render every
-      // not-yet-processed diagram, then repair any inflated viewBox a frame later
-      // (once the temporary measurement foreignObjects have been cleaned up).
-      fontsReady
-        .then(() => mermaid.run({ querySelector: ".mermaid:not([data-processed])" }))
-        .then(() => requestAnimationFrame(reframe))
+
+    // Render only diagrams that are laid out (Hextra v0.13). A diagram inside
+    // a hidden tab panel or a closed <details> has no box, and rendering it
+    // there truncates it, which reframe() cannot repair because it skips
+    // zero-size boxes. Hidden diagrams render when they are revealed (the
+    // IntersectionObserver below). Renders run one after another on `queue`.
+    // Each run waits for web fonts, so text is measured at its final width,
+    // and repairs any inflated viewBox a frame later, once the temporary
+    // measurement foreignObjects are gone.
+    let queue = Promise.resolve();
+    const renderVisible = () => {
+      queue = queue
+        .then(() => fontsReady)
+        .then(() => {
+          configure();
+          const pending = nodes.filter((el) => !el.dataset.processed && el.offsetParent !== null);
+          if (!pending.length) return;
+          return mermaid.run({ nodes: pending })
+            .then(() => new Promise((resolve) => requestAnimationFrame(() => { reframe(); resolve(); })));
+        })
         .catch((e) => console.error("Mermaid render failed", e));
     };
 
     // Defer the first render until the tab is actually being painted.
     // requestAnimationFrame callbacks are paused in inactive/background tabs, so
     // a diagram opened in a background tab waits until the tab is foregrounded
-    // and laid out before it is measured (a zero bounding box there would
-    // otherwise collapse it, and reframe could not recover a 0-width render).
-    // If the tab loads hidden, render on the first visibility change.
+    // and laid out before it is measured. If the tab loads hidden, render on
+    // the first visibility change.
     const scheduleRender = () => {
       if (document.visibilityState === "hidden") {
         document.addEventListener("visibilitychange", function onVisible() {
           if (document.visibilityState !== "hidden") {
             document.removeEventListener("visibilitychange", onVisible);
-            requestAnimationFrame(renderAll);
+            requestAnimationFrame(renderVisible);
           }
         });
       } else {
-        requestAnimationFrame(renderAll);
+        requestAnimationFrame(renderVisible);
       }
     };
 
     configure();
     scheduleRender();
 
-    // Re-render on dark/light toggle: reset each diagram to its source so
-    // mermaid.run redraws it with the new theme, then repair the viewBox again.
+    // Render diagrams when they are revealed (tab switch, <details> opened).
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting && !e.target.dataset.processed)) {
+        renderVisible();
+      }
+    });
+    nodes.forEach((el) => observer.observe(el));
+
+    // Re-render on dark/light toggle: reset each rendered diagram to its
+    // source so it redraws with the new theme. Diagrams still hidden stay
+    // unrendered until revealed.
     let timeout;
     new MutationObserver(() => {
       clearTimeout(timeout);
       timeout = setTimeout(() => {
-        configure();
         nodes.forEach((el) => {
+          if (!el.dataset.processed) return;
           el.innerHTML = el.dataset.original;
           el.removeAttribute("data-processed");
         });
-        mermaid
-          .run({ querySelector: ".mermaid" })
-          .then(() => requestAnimationFrame(reframe))
-          .catch((e) => console.error("Mermaid render failed", e));
+        renderVisible();
       }, 150);
     }).observe(document.documentElement, {
       attributes: true,
