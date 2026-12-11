@@ -1,4 +1,4 @@
-{{- /* Override of Hextra's blockquote-alert render hook. Identical behavior,
+{{- /* Override of Hextra's blockquote-alert render hook (v0.13.0). Identical behavior,
        except the "unsupported alert type" warning also accepts the custom alert
        types a consumer declares under site.Params.themeExtras.alertTypes — so a
        configured `[!SOLO]` renders cleanly instead of warning on every build.
@@ -16,8 +16,6 @@
   {{- warnf "Alert type %s is not supported" .AlertType -}}
 {{- end -}}
 
-{{- $content := .Text -}}
-{{- $alertType := .AlertType -}}
-{{- $alertTitle := .AlertTitle -}}
-
-{{- partial "components/github-style-alert.html" (dict "content" $content "alertType" $alertType "alertTitle" $alertTitle) -}}
+{{- /* `alertSign` is Hextra v0.13's foldable-alert marker: "+" (open) or "-"
+       (closed) after the type, as in `> [!TIP]- Title`. */ -}}
+{{- partial "components/github-style-alert.html" (dict "content" .Text "alertType" .AlertType "alertTitle" .AlertTitle "alertSign" .AlertSign) -}}

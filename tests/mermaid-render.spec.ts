@@ -43,6 +43,9 @@ test.describe("mermaid viewBox is not inflated (speck bug)", () => {
     page,
   }) => {
     await page.goto(EVERYTHING);
+    // One fixture diagram sits in a closed <details>; open it, as the PDF
+    // build does, so every diagram can be measured.
+    await page.evaluate(() => document.querySelectorAll("details").forEach((d) => (d.open = true)));
     const containers = page.locator("pre.mermaid");
     const count = await containers.count();
     expect(count, "no pre.mermaid blocks on the everything page").toBeGreaterThan(0);
@@ -127,5 +130,30 @@ test.describe("mermaid raw source is hidden until rendered (flash bug)", () => {
         "`pre.mermaid:not([data-processed]) { visibility: hidden }` is missing, " +
         "so the raw graph source flashes before Mermaid renders it.",
     ).toBe("hidden");
+  });
+});
+
+// Hextra v0.13 renders only diagrams that are laid out, and renders the rest
+// when they are revealed. scripts/render-pdf.mjs opens every <details> and
+// then waits until EVERY .mermaid carries data-processed, so a diagram that
+// waited for a reveal the PDF build never makes would print blank (and cost
+// the 15 s wait). Content in a closed <details> is still laid out in Chromium
+// and Firefox, so it renders on load, before the block is ever opened.
+test.describe("mermaid inside a closed <details>", () => {
+  test("renders on load, and at a real size once opened", async ({ page }) => {
+    await page.goto(EVERYTHING);
+    const inDetails = page.locator("details pre.mermaid", { hasText: "MARKER_MERMAID_IN_DETAILS" });
+    test.skip((await page.locator("details pre.mermaid").count()) === 0, "no diagram inside a <details> on this page");
+    await expect(
+      page.locator("details pre.mermaid[data-processed]").first(),
+      "a diagram inside a closed <details> never rendered; the PDF build would wait for it and print it blank",
+    ).toBeAttached({ timeout: 10_000 });
+
+    await page.evaluate(() => document.querySelectorAll("details").forEach((d) => (d.open = true)));
+    const box = await page.locator("details pre.mermaid svg").first().boundingBox();
+    expect(box, "no SVG inside the opened <details>").not.toBeNull();
+    expect(box!.width, "the diagram rendered while hidden came out collapsed").toBeGreaterThan(100);
+    expect(box!.height).toBeGreaterThan(20);
+    void inDetails;
   });
 });

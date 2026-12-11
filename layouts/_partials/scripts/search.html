@@ -1,7 +1,8 @@
 {{/* Search — SHADOWS Hextra core's _partials/scripts/search.html.
 
-     Two changes from the upstream Hextra 0.12.3 partial, both on the FlexSearch
-     `resources.GetRemote` below:
+     Three changes from the upstream Hextra 0.13.0 partial. The first two are
+     on the FlexSearch `resources.GetRemote` below; the third, the deferred
+     search bundle, is explained at the bottom of the file:
 
      1. A `(dict "timeout" "15s")` cap. Upstream fetches the FlexSearch bundle
         from the jsdelivr CDN at build time with no timeout, so on a cold CI
@@ -24,8 +25,8 @@
         (`site.Params.search.flexsearch.version`, default below) — the
         check-versions skill watches it.
 
-     Keep this file in sync with Hextra on module bumps; drop these changes if
-     upstream adds a timeout and non-fatal fallback of its own. */}}
+     Keep this file in sync with Hextra on module bumps; drop changes 1 and 2
+     if upstream adds a timeout and non-fatal fallback of its own. */}}
 {{- if (site.Params.search.enable | default true) -}}
   {{- $searchType := site.Params.search.type | default "flexsearch" -}}
   {{- if eq $searchType "flexsearch" -}}
@@ -120,6 +121,17 @@
       {{- end -}}
       <script defer src="{{ $jsSearch.RelPermalink }}" integrity="{{ $jsSearch.Data.Integrity }}"></script>
     {{- end -}}
+
+    {{- /* The search dialog UI (Hextra v0.13+). It reads only `T` strings, never
+           the index, so it is cheap to build inline. It must come after the
+           engine tag above: both are `defer`, so they run in document order,
+           and the dialog calls `window.hextraSearch`, which the engine sets. */ -}}
+    {{- $jsDialogScript := printf "%s.search-dialog.js" .Language.Lang -}}
+    {{- $jsDialog := resources.Get "js/search-dialog.js" | resources.ExecuteAsTemplate $jsDialogScript . -}}
+    {{- if hugo.IsProduction -}}
+      {{- $jsDialog = $jsDialog | minify | fingerprint -}}
+    {{- end -}}
+    <script defer src="{{ $jsDialog.RelPermalink }}" integrity="{{ $jsDialog.Data.Integrity }}"></script>
   {{- else -}}
     {{- warnf `search type "%s" is not supported` $searchType -}}
   {{- end -}}

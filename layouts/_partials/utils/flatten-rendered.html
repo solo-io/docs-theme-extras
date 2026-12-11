@@ -97,6 +97,22 @@
 {{- range $i, $block := $preBlocks -}}
   {{- $rendered = replace $rendered $block (printf "__FLATTEN_PRE_%d__" $i) -}}
 {{- end -}}
+{{- /* Newlines INSIDE a tag (between its attributes) become a space, before the
+       encoding below. Encoded, they break the tag: `<a&#10;  href=…>` is an
+       element named `a&#10;`, not a link. Hextra's gallery shortcode (v0.13)
+       writes every tag across several lines, so a gallery in reused content
+       rendered with dead links and no lightbox. Whitespace between attributes
+       means nothing to a browser, so a space is exact. One newline per tag per
+       pass; the loop stops as soon as a pass changes nothing (pages without
+       multi-line tags pay one scan). <pre>, <script> and <style> are already
+       placeholders here, so code is untouched. */ -}}
+{{- if strings.Contains $rendered "\n" -}}
+  {{- range seq 50 -}}
+    {{- $next := replaceRE `(<[a-zA-Z/][^<>\n]*)\n[ \t]*` "$1 " $rendered -}}
+    {{- if eq $next $rendered -}}{{- break -}}{{- end -}}
+    {{- $rendered = $next -}}
+  {{- end -}}
+{{- end -}}
 {{- $rendered = replace $rendered "\n" "&#10;" -}}
 {{- /* Formatting-only newlines: an encoded newline (plus any indent) that runs
        straight into the next tag carries no visible whitespace, so collapse it

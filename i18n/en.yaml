@@ -31,6 +31,16 @@ testTypeCredentialedDescription: The steps ran against the real provider with a 
 
 # Search panel (assets/js/flexsearch.js): shown while the search index loads.
 searchLoading: Loading search…
+# Search dialog: the scope line under the input, before the version (and, on
+# sites that filter by section, the section) being searched.
+searchScope: Searching
+# Search dialog: the button after the last result on a versioned page, which
+# adds other versions' results (followed by " (N)"), the button once they are
+# shown (%s is the current version's label), and the scope line's version chip
+# while they are shown.
+searchOtherVersions: See results in other versions
+searchOnlyVersion: Show only %s
+searchAllVersions: All versions
 
 # Landing and guide shortcodes (latest-release, release-changelog,
 # tutorial-banner) and the product sub-nav (docs/product-subnav.html).

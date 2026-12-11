@@ -1,133 +1,81 @@
-{{- /* Override of Hextra's github-style-alert component that adds support for
-       CONSUMER-DEFINED custom alert types on top of the five GitHub-native ones
-       (note/tip/important/warning/caution).
+{{- /* Override of Hextra v0.13's github-style-alert component.
 
-       A consumer declares custom types under site.Params.themeExtras.alertTypes:
+       Same markup and classes as upstream (`hextra-alert`, `data-alert`,
+       foldable `> [!TIP]-` / `> [!TIP]+` alerts with Hextra's alert.js), so the
+       colors and fold behavior come from Hextra's alert.css. On top of that:
 
-         params:
-           themeExtras:
-             alertTypes:
-               solo:
-                 title: "Solo Enterprise for Istio"   # label shown in the header
-                 icon: solo                            # a site.Data.icons key (inline SVG)
-                 style: "hx:border-indigo-200 hx:bg-indigo-100 ..."  # box color classes
+       1. Extra types. `solo` and `success` ship with the module, and a
+          consumer can add more under site.Params.themeExtras.alertTypes:
 
-       Then `> [!SOLO]` in markdown renders as a GitHub-style alert with that
-       icon, label, and color. The icon resolves through the same site.Data.icons
-       lookup Hextra uses for its built-in alert icons, so consumer SVGs (product
-       logos, etc.) and Hextra's icons both work. Unknown types still fall back to
-       the "default" style, exactly as upstream. Built-in types are untouched. */ -}}
+            params:
+              themeExtras:
+                alertTypes:
+                  solo:
+                    title: "Solo Enterprise for Istio"   # label shown in the header
+                    icon: solo                            # a site.Data.icons key
+                    copyAs: tip                           # native type for exported markdown
+
+          A type Hextra has no color rule for gets Hextra's base color (green),
+          like any unknown type upstream. The old `style` key (hx: color
+          classes) is gone: Hextra's unlayered `.hextra-alert` rules beat `hx:`
+          utilities, so it could no longer change the color. To color a custom
+          type, add a `.hextra-alert[data-alert="<type>"]` rule in site CSS.
+
+       2. Export hooks. `data-alert-type` (upper case, read by print-book.css and
+          llms-entry.html), `data-alert-copyas` (the native GitHub type exported
+          markdown uses, so `[!SOLO]` copies as `[!TIP]`), and an empty
+          `<span data-alert-md-end>` marking where the body ends, so
+          copy-markdown.html and page-to-markdown.html can rebuild a
+          `> [!TYPE]` blockquote without guessing where nested </div>s close.
+
+       3. ONE LINE. When a `> [!TYPE]` alert is reused inside a `{{% tab %}}`
+          (or any percent shortcode) that sits indented in a list item, this
+          HTML goes through a SECOND markdown pass. Upstream's markup has a
+          blank line and indented tags: the blank line ends the HTML block and
+          the indented tags then hit CommonMark's "4 spaces = code" rule and
+          print as a literal code block (tests/callout-in-reuse-tab.spec.ts).
+          On one line, the whole <div> is a single raw HTML block. */ -}}
 {{- $content := .content -}}
 {{- $alertType := .alertType -}}
 {{- $alertTitle := .alertTitle -}}
+{{- $alertSign := .alertSign -}}
 
-{{- $styles := newScratch -}}
-{{- $styles.Set "default" (dict
-  "icon" "light-bulb"
-  "style" "hx:border-green-200 hx:bg-green-100 hx:text-green-900 hx:dark:border-green-200/30 hx:dark:bg-green-900/30 hx:dark:text-green-200"
-  )
+{{- $types := dict
+  "note" (dict "icon" "information-circle")
+  "tip" (dict "icon" "light-bulb")
+  "important" (dict "icon" "information-circle")
+  "warning" (dict "icon" "exclamation")
+  "caution" (dict "icon" "exclamation-circle")
+  "solo" (dict "icon" "solo" "title" "Solo Enterprise for Istio" "copyAs" "tip")
+  "success" (dict "icon" "check-circle" "title" "Success" "copyAs" "tip")
 -}}
-{{- $styles.Set "note" (dict
-  "icon" "information-circle"
-  "style" "hx:border-blue-200 hx:bg-blue-100 hx:text-blue-900 hx:dark:border-blue-200/30 hx:dark:bg-blue-900/30 hx:dark:text-blue-200"
-  )
--}}
-{{- $styles.Set "tip" (dict
-  "icon" "light-bulb"
-  "style" "hx:border-green-200 hx:bg-green-100 hx:text-green-900 hx:dark:border-green-200/30 hx:dark:bg-green-900/30 hx:dark:text-green-200"
-  )
--}}
-{{- $styles.Set "important" (dict
-  "icon" "information-circle"
-  "style" "hx:border-purple-200 hx:bg-purple-100 hx:text-purple-900 hx:dark:border-purple-200/30 hx:dark:bg-purple-900/30 hx:dark:text-purple-200"
-  )
--}}
-{{- $styles.Set "warning" (dict
-  "icon" "exclamation"
-  "style" "hx:border-amber-200 hx:bg-amber-100 hx:text-amber-900 hx:dark:border-amber-200/30 hx:dark:bg-amber-900/30 hx:dark:text-amber-200"
-  )
--}}
-{{- $styles.Set "caution" (dict
-  "icon" "exclamation-circle"
-  "style" "hx:border-red-200 hx:bg-red-100 hx:text-red-900 hx:dark:border-red-200/30 hx:dark:bg-red-900/30 hx:dark:text-red-200"
-  )
--}}
-
-{{- /* Theme-shipped custom alert type. Its icon (solo) lives in
-       this module's data/icons.yaml, so `[!SOLO]` works in any consumer with
-       no per-repo config. Green tint reuses the palette Hextra's own tip/default
-       alerts use, so the classes are always compiled. A consumer can still
-       override or add types via themeExtras.alertTypes (merged below, so
-       consumer config wins). */ -}}
-{{- /* `copyAs` is the STANDARD GitHub type this maps to in exported markdown
-       (copy-as-md / .md output). `[!SOLO]` only renders as an alert in this
-       theme; pasted into GitHub or fed to an LLM it'd be an inert blockquote,
-       so we downgrade it to its nearest native type (green → tip) for
-       portability. */ -}}
-{{- $styles.Set "solo" (dict
-  "icon" "solo"
-  "title" "Solo Enterprise for Istio"
-  "copyAs" "tip"
-  "style" "hx:border-green-200 hx:bg-green-100 hx:text-green-900 hx:dark:border-green-200/30 hx:dark:bg-green-900/30 hx:dark:text-green-200"
-  )
--}}
-
-{{- /* Theme-shipped `success` type: a positive/confirmation admonition that GitHub
-       markdown has no native equivalent for (its five are note/tip/important/
-       warning/caution). This mirrors the callout shortcode's `success` variant
-       (green box + check icon) so `> [!SUCCESS]` and a `callout type="success"`
-       shortcode render the same. The green palette is reused verbatim from tip/solo because
-       this theme only compiles the `hx:` color utilities Hextra core already uses,
-       so a novel palette (e.g. emerald) would silently no-op. `copyAs` downgrades
-       to the nearest native green type (tip) for exported/copied markdown. */ -}}
-{{- $styles.Set "success" (dict
-  "icon" "check-circle"
-  "title" "Success"
-  "copyAs" "tip"
-  "style" "hx:border-green-200 hx:bg-green-100 hx:text-green-900 hx:dark:border-green-200/30 hx:dark:bg-green-900/30 hx:dark:text-green-200"
-  )
--}}
-
-{{- /* Merge consumer-defined custom alert types. Keys are lowercased to match
-       the AlertType Hugo derives from `[!TYPE]`. A custom entry carries icon +
-       style like the built-ins, plus an optional title used for the header. */ -}}
+{{- /* Consumer types win over the shipped ones. Keys are lowercased to match
+       the AlertType Hugo derives from `[!TYPE]`. */ -}}
 {{- with (site.Params.themeExtras).alertTypes -}}
   {{- range $name, $cfg := . -}}
-    {{- $styles.Set (lower $name) (dict
+    {{- $types = merge $types (dict (lower $name) (dict
       "icon" (index $cfg "icon")
-      "style" (index $cfg "style")
       "title" (index $cfg "title")
-      "copyAs" (index $cfg "copyAs")
-      ) -}}
+      "copyAs" (index $cfg "copyAs"))) -}}
   {{- end -}}
 {{- end -}}
 
-{{- $style := or ($styles.Get $alertType) ($styles.Get "default") -}}
-{{- $title := or $alertTitle (index $style "title") (or (i18n $alertType) (title $alertType)) -}}
-{{- /* The standard type to emit in exported markdown (copy-md / .md output).
-       Native types stay themselves; a custom type uses its `copyAs` (default
-       note) so `> [!TYPE]` round-trips to something GitHub actually renders. */ -}}
-{{- $standardTypes := slice "note" "tip" "important" "warning" "caution" -}}
+{{- $type := index $types $alertType | default dict -}}
+{{- $icon := (index $type "icon") | default "light-bulb" -}}
+{{- $title := or $alertTitle (index $type "title") (i18n $alertType) (title $alertType) -}}
+{{- /* Native types export as themselves; a custom type uses its `copyAs`
+       (default note), so `> [!TYPE]` round-trips to something GitHub renders. */ -}}
 {{- $copyAs := $alertType -}}
-{{- if not (in $standardTypes $alertType) -}}{{- $copyAs = (index $style "copyAs") | default "note" -}}{{- end -}}
-
-{{- /* Emit the whole alert as ONE contiguous line — no blank lines, no leading
-       indentation. When a `> [!TYPE]` callout is reused inside a `{{% tab %}}`
-       (or any percent shortcode) that sits indented in a list item, this HTML
-       re-enters a SECOND markdown pass. A blank line between the tags would
-       terminate the HTML block, and the 2/4/6-space-indented inner <div>s would
-       then hit CommonMark's "4 spaces = code" rule and render as a literal code
-       block (see tests/callout-in-reuse-tab.spec.ts). Kept on one line, the
-       whole <div> is a single raw HTML block that survives the re-render. */ -}}
-{{- $iconHTML := "" -}}
-{{- with $style.icon -}}
-  {{- $iconHTML = partial "utils/icon.html" (dict "name" . "attributes" `height=16px class="hx:inline-block hx:align-middle hx:mr-2"`) -}}
+{{- if not (in (slice "note" "tip" "important" "warning" "caution") $alertType) -}}
+  {{- $copyAs = (index $type "copyAs") | default "note" -}}
 {{- end -}}
-{{- /* Empty <span> body-end sentinel: copy-markdown / page-to-markdown capture
-       the body up to this marker instead of guessing where nested `</div>`s
-       close (a code block's chroma wrapper adds several), then wrap it in a
-       `> [!TYPE]` blockquote. An empty span survives Goldmark's render-hook
-       output (HTML comments do NOT) and is invisible in the page; the md
-       reconstruction consumes it, and HTMLToMarkdown drops the bare span
-       otherwise. */ -}}
-<div data-alert-type="{{ upper $alertType }}" data-alert-copyas="{{ upper $copyAs }}" class="hx:overflow-x-auto hx:mt-6 hx:flex hx:flex-col hx:rounded-lg hx:border hx:py-4 hx:px-4 hx:border-gray-200 hx:contrast-more:border-current hx:contrast-more:dark:border-current {{ $style.style }}"><p class="hx:flex hx:items-center hx:font-medium">{{ $iconHTML }}{{ $title }}</p><div class="hx:w-full hx:min-w-0 hx:leading-7"><div class="hx:mt-6 hx:leading-7 hx:first:mt-0">{{ $content }}<span data-alert-md-end></span></div></div></div>
+
+{{- $iconHTML := partial "utils/icon.html" (dict "name" $icon "attributes" `height=16px class="hextra-alert-icon"`) -}}
+{{- $titleHTML := printf `%s<span class="hextra-alert-title-text">%s</span>` $iconHTML $title -}}
+{{- $body := printf `%s<span data-alert-md-end></span>` $content -}}
+{{- if $alertSign -}}
+  {{- $chevron := partial "utils/icon.html" (dict "name" "chevron-right" "attributes" `class="hextra-alert-chevron" focusable="false"`) -}}
+<div data-alert="{{ $alertType }}" data-alert-fold="{{ $alertSign }}" data-alert-type="{{ upper $alertType }}" data-alert-copyas="{{ upper $copyAs }}" class="hextra-alert"><button type="button" class="hextra-alert-toggle" aria-expanded="{{ if eq $alertSign "+" }}true{{ else }}false{{ end }}"><span class="hextra-alert-title">{{ $titleHTML | safeHTML }}</span>{{ $chevron }}</button><div class="hextra-alert-content"><div class="hextra-alert-content-inner">{{ $body | safeHTML }}</div></div></div>
+{{- else -}}
+<div data-alert="{{ $alertType }}" data-alert-type="{{ upper $alertType }}" data-alert-copyas="{{ upper $copyAs }}" class="hextra-alert"><p class="hextra-alert-title">{{ $titleHTML | safeHTML }}</p><div class="hextra-alert-content">{{ $body | safeHTML }}</div></div>
+{{- end -}}

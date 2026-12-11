@@ -1,15 +1,28 @@
-// Search functionality using FlexSearch.
-
-// Change shortcut key to cmd+k on Mac, iPad or iPhone.
-document.addEventListener("DOMContentLoaded", function () {
-  if (/iPad|iPhone|Macintosh/.test(navigator.userAgent)) {
-    // select the kbd element under the .hextra-search-wrapper class
-    const keys = document.querySelectorAll(".hextra-search-wrapper kbd");
-    keys.forEach(key => {
-      key.innerHTML = '<span class="hx:text-xs">⌘</span>K';
-    });
-  }
-});
+// FlexSearch data plane — SHADOWS Hextra v0.13's assets/js/flexsearch.js.
+//
+// Same contract as upstream: builds the indexes, runs queries, and publishes
+// `window.hextraSearch = { preload, search }`. The UI is Hextra's own
+// search-dialog.js, which calls only those two functions and renders the page
+// groups `search()` returns:
+//   [{ id, route, title, breadcrumbs: [string], matches: [{ id, route, title, content }] }]
+// Keep that shape and the API when syncing with Hextra on module bumps.
+//
+// What this file adds over upstream, all for multi-version sites:
+//   1. One search-data file per version tree (utils/search-data-by-version.html),
+//      downloading only the trees a reader can list from the current page.
+//   2. On a versioned page, results from the current version only. A button
+//      after the last result ("See results in other versions (N)") adds the
+//      other versions the dropdown shows, after the current ones, with the
+//      version prepended to their breadcrumbs.
+//   3. One section search per query, bucketed by page, with a high limit.
+//      Upstream runs one search per page narrowed by a tag, under FlexSearch's
+//      default limit of 100 applied across the WHOLE index, which returned no
+//      results for common terms ("mcp", "the", "gateway") on agentgateway.dev.
+//   4. Current-version pages ranked before the `maxPageResults` cap (default
+//      50, upstream 20), from a candidate pool 20x larger.
+//   5. Index built when the page goes idle (unless Data Saver is on or
+//      `params.search.flexsearch.preload = false`), in 40 ms slices.
+//   6. A 100 ms debounce and a "Loading search…" line while the index builds.
 
 // Render the search data as JSON, one file per version tree (see
 // utils/search-data-by-version.html). Unversioned routes go in
@@ -21,7 +34,6 @@ document.addEventListener("DOMContentLoaded", function () {
 //   {{ if hugo.IsProduction }}{{ $file = $file | minify | fingerprint }}{{ end }}
 //   {{ $searchDataURLs = merge $searchDataURLs (dict $key $file.RelPermalink) }}
 // {{ end }}
-// {{ $noResultsFound := (T "noResultsFound") | default "No results found." }}
 // {{ $loadingSearch := (T "searchLoading") | default "Loading search…" }}
 // `default` would turn an explicit `preload = false` back into true.
 // {{ $preload := ne site.Params.search.flexsearch.preload false }}
@@ -30,315 +42,100 @@ document.addEventListener("DOMContentLoaded", function () {
 //
 // Two things this has to get right, both of which it got wrong before:
 //
-//   1. Collect from BOTH `params.versions` (flat) and `params.sections.<x>.versions`
-//      (per-section). A site that configures only sections — agentgateway.dev — used
-//      to produce an empty set here, which the filter below treats as "no filtering",
-//      so hidden versions leaked into "Other versions". That is why that repo carries
-//      a forked copy of this file.
-//   2. Key on `linkVersion`, not `version`. `getVersionFromURL` reads the URL path
-//      segment, so the set has to hold segments. Where the two differ the entry can
-//      never match and its results are dropped. Live example: gloo-mesh-enterprise
-//      and gloo-mesh-gateway declare version "2.14.x"/"2.13.x" with linkVersion
-//      "main"/"latest", so searching from an older version silently returned NO
-//      results for the two newest versions.
-//
-// There is now ONE list to read, site.Params.versions: a version that belongs to
-// only some sections says so in its own `sections` field rather than living in a
-// separate per-section list (CHANGELOG [0.2.2]). That second list is exactly what
-// this file forgot to read, which is bug 1 above — so the fix is structural, not a
-// matter of remembering to walk both.
+//   1. Collect every version from site.Params.versions. A version that belongs
+//      to only some sections says so in its own `sections` field (CHANGELOG
+//      [0.2.2]); there is no second per-section list to forget.
+//   2. Key on `linkVersion`, not `version`. `getVersionFromURL` reads the URL
+//      path segment, so the set has to hold segments. Where the two differ the
+//      entry can never match and its results are dropped. Live example:
+//      gloo-mesh-enterprise and gloo-mesh-gateway declare version
+//      "2.14.x"/"2.13.x" with linkVersion "main"/"latest".
 // {{ $verEntries := site.Params.versions | default slice }}
 // {{ $visibleVersions := slice }}
 // {{ range $verEntries }}{{ $label := .dropdown | default .version }}{{ if ne (trim $label " ") "" }}{{ $visibleVersions = $visibleVersions | append (.linkVersion | default .version) }}{{ end }}{{ end }}
+// The version dropdown's label for each URL segment, for the scope line
+// ("Searching 1.8 (latest)"). A version hidden from the dropdown (blank label)
+// shows its `version` instead.
+// {{ $versionLabels := dict }}
+// {{ range $verEntries }}{{ $label := trim (.dropdown | default .version) " " }}{{ if not $label }}{{ $label = .version }}{{ end }}{{ $versionLabels = merge $versionLabels (dict (.linkVersion | default .version) $label) }}{{ end }}
+// {{ $searchScope := (T "searchScope") | default "Searching" }}
+// {{ $otherVersions := (T "searchOtherVersions") | default "See results in other versions" }}
+// {{ $onlyVersion := (T "searchOnlyVersion") | default "Show only %s" }}
+// {{ $allVersions := (T "searchAllVersions") | default "All versions" }}
 
 (function () {
   // Version key ("_" for unversioned) -> URL of that tree's search data.
   const searchDataURLs = JSON.parse('{{ $searchDataURLs | jsonify }}');
   const loadingText = '{{ $loadingSearch | safeHTML }}';
-  const resultsFoundTemplate = '{{ (T "resultsFound") | default "%d results found" }}';
-  // Version URL segments whose dropdown label is non-empty/non-whitespace. Used to
-  // filter "Other versions" results so hidden versions don't appear. An EMPTY set
-  // disables the filter entirely (see the `.size === 0` guard below), so a
-  // collection bug here fails open and is invisible without a test.
+  // Version URL segments whose dropdown label is non-empty/non-whitespace. An
+  // EMPTY set disables the filter (see isListable), so a collection bug here
+  // fails open and is invisible without a test.
   const visibleVersions = new Set(JSON.parse('{{ $visibleVersions | uniq | jsonify }}'));
 
-  const inputElements = document.querySelectorAll('.hextra-search-input');
-  for (const el of inputElements) {
-    el.addEventListener('focus', init);
-    el.addEventListener('keyup', search);
-    el.addEventListener('keydown', handleKeyDown);
-    el.addEventListener('input', handleInputChange);
-  }
-
-  const shortcutElements = document.querySelectorAll('.hextra-search-wrapper kbd');
-
-  function setShortcutElementsOpacity(opacity) {
-    shortcutElements.forEach(el => {
-      el.style.opacity = opacity;
-    });
-  }
-
-  function handleInputChange(e) {
-    const opacity = e.target.value.length > 0 ? 0 : 100;
-    setShortcutElementsOpacity(opacity);
-  }
-
-  // Get the search wrapper, input, and results elements.
-  function getActiveSearchElement() {
-    const inputs = Array.from(document.querySelectorAll('.hextra-search-wrapper')).filter(el => el.clientHeight > 0);
-    if (inputs.length === 1) {
-      return {
-        wrapper: inputs[0],
-        inputElement: inputs[0].querySelector('.hextra-search-input'),
-        resultsElement: inputs[0].querySelector('.hextra-search-results')
-      };
-    }
-    return undefined;
-  }
-
-  const INPUTS = ['input', 'select', 'button', 'textarea']
-
-  // Focus the search input when pressing ctrl+k/cmd+k or /.
-  document.addEventListener('keydown', function (e) {
-    const { inputElement } = getActiveSearchElement();
-    if (!inputElement) return;
-
-    const activeElement = document.activeElement;
-    const tagName = activeElement && activeElement.tagName;
-    if (
-      inputElement === activeElement ||
-      !tagName ||
-      INPUTS.includes(tagName) ||
-      (activeElement && activeElement.isContentEditable))
-      return;
-
-    if (
-      e.key === '/' ||
-      (e.key === 'k' &&
-        (e.metaKey /* for Mac */ || /* for non-Mac */ e.ctrlKey))
-    ) {
-      e.preventDefault();
-      inputElement.focus();
-    } else if (e.key === 'Escape' && inputElement.value) {
-      inputElement.blur();
-    }
-  });
-
-  // Dismiss the search results when clicking outside the search box.
-  document.addEventListener('mousedown', function (e) {
-    const { inputElement, resultsElement } = getActiveSearchElement();
-    if (!inputElement || !resultsElement) return;
-    if (
-      e.target !== inputElement &&
-      e.target !== resultsElement &&
-      !resultsElement.contains(e.target)
-    ) {
-      setShortcutElementsOpacity(100);
-      hideSearchResults();
-    }
-  });
-
-  // Get the currently active result and its index.
-  function getActiveResult() {
-    const { resultsElement } = getActiveSearchElement();
-    if (!resultsElement) return { result: undefined, index: -1 };
-
-    const result = resultsElement.querySelector('.hextra-search-active');
-    if (!result) return { result: undefined, index: -1 };
-
-    const index = parseInt(result.dataset.index, 10);
-    return { result, index };
-  }
-
-  // Set the active result by index.
-  function setActiveResult(index) {
-    const { resultsElement } = getActiveSearchElement();
-    if (!resultsElement) return;
-
-    const { result: activeResult } = getActiveResult();
-    activeResult && activeResult.classList.remove('hextra-search-active');
-    const result = resultsElement.querySelector(`[data-index="${index}"]`);
-    if (result) {
-      result.classList.add('hextra-search-active');
-      result.focus();
-    }
-  }
-
-  // Get the number of search results from the DOM.
-  function getResultsLength() {
-    const { resultsElement } = getActiveSearchElement();
-    if (!resultsElement) return 0;
-    return resultsElement.dataset.count;
-  }
-
-  // Finish the search by hiding the results and clearing the input.
-  function finishSearch() {
-    const { inputElement } = getActiveSearchElement();
-    if (!inputElement) return;
-    hideSearchResults();
-    inputElement.value = '';
-    inputElement.blur();
-  }
-
-  function hideSearchResults() {
-    const { resultsElement } = getActiveSearchElement();
-    if (!resultsElement) return;
-    resultsElement.classList.add('hx:hidden');
-  }
-
-  function setStatus(resultsElement, text) {
-    const wrapper = resultsElement.closest('.hextra-search-wrapper');
-    const statusEl = wrapper ? wrapper.querySelector('.hextra-search-status') : null;
-    if (statusEl) statusEl.textContent = text;
-  }
-
-  // Opens the panel with a loading line. Clears `dataset.query` so the search
-  // that runs once the index is in renders over it.
-  function showLoading() {
-    const { resultsElement } = getActiveSearchElement() || {};
-    if (!resultsElement || resultsElement.querySelector('.hextra-search-loading')) return;
-    delete resultsElement.dataset.query;
-    resultsElement.innerHTML = '';
-    const line = document.createElement('span');
-    line.className = 'hextra-search-loading';
-    line.textContent = loadingText;
-    resultsElement.appendChild(line);
-    resultsElement.dataset.count = 0;
-    resultsElement.classList.remove('hx:hidden');
-    setStatus(resultsElement, loadingText);
-  }
-
-  // Takes the loading line down when no results will replace it.
-  function clearLoading() {
-    const { resultsElement } = getActiveSearchElement() || {};
-    if (!resultsElement || !resultsElement.querySelector('.hextra-search-loading')) return;
-    resultsElement.innerHTML = '';
-    resultsElement.classList.add('hx:hidden');
-    setStatus(resultsElement, '');
-  }
-
-  // Handle keyboard events.
-  function handleKeyDown(e) {
-    const { inputElement } = getActiveSearchElement();
-    if (!inputElement) return;
-
-    const resultsLength = getResultsLength();
-    const { result: activeResult, index: activeIndex } = getActiveResult();
-
-    switch (e.key) {
-      case 'ArrowUp':
-        e.preventDefault();
-        if (activeIndex > 0) setActiveResult(activeIndex - 1);
-        break;
-      case 'ArrowDown':
-        e.preventDefault();
-        if (activeIndex + 1 < resultsLength) setActiveResult(activeIndex + 1);
-        break;
-      case 'Enter':
-        e.preventDefault();
-        if (activeResult) {
-          activeResult.click();
-        }
-        finishSearch();
-      case 'Escape':
-        e.preventDefault();
-        hideSearchResults();
-        // Clear the input when pressing escape
-        inputElement.value = '';
-        inputElement.dispatchEvent(new Event('input'));
-        // Remove focus from the input
-        inputElement.blur();
-        break;
-    }
-  }
-
   const SEARCH_DEBOUNCE_MS = 100;
+  const MAX_CRUMBS = 3;
 
-  // Resolves once the trees a reader needs FIRST are indexed: the current
-  // version on a versioned page, every tree on an unversioned one. Shared so
-  // that every caller (preload, focus, and any keyup that fires while the index
-  // is still loading) waits on the same build instead of searching a
-  // half-filled index. A failed build (a network error or a bad search-data
-  // file) clears the cache, so the next keystroke retries instead of awaiting
-  // the same rejected promise forever.
-  let indexReady = null;
-  let indexBuilt = false;
-  function ensureIndex() {
-    if (!indexReady) {
-      indexReady = preloadIndex().then(() => {
-        indexBuilt = true;
-      }, (err) => {
-        indexReady = null;
-        throw err;
-      });
-    }
-    return indexReady;
-  }
-
-  // Initializes the search.
-  function init(e) {
-    e.target.removeEventListener('focus', init);
-    ensureIndex().catch((err) => console.error('Search index failed to load:', err));
-  }
-
-  // Build the index once the page is idle, so it is usually ready by the time
-  // a reader clicks into the box. On the docs hub the agentgateway index took
-  // about 3.5 s from focus to first results when it waited for focus, which
-  // read as search being broken. Skipped when the reader asked the browser to
-  // save data; focus still loads it then.
-  // {{ if $preload }}
-  (function schedulePreload() {
-    if (navigator.connection && navigator.connection.saveData) return;
-    const start = () => ensureIndex().catch((err) => console.error('Search index failed to load:', err));
-    const whenIdle = () => {
-      if ('requestIdleCallback' in window) {
-        requestIdleCallback(start, { timeout: 3000 });
-      } else {
-        setTimeout(start, 1000);
-      }
-    };
-    if (document.readyState === 'complete') {
-      whenIdle();
-    } else {
-      window.addEventListener('load', whenIdle, { once: true });
-    }
-  })();
-  // {{ end }}
+  let pageIndex;
+  let sectionIndex;
+  let pageId = 0;
+  // Whether the reader asked for other versions' results (the button at the
+  // end of the list), and how many other-version pages the last search found.
+  let showOtherVersions = false;
+  let lastOtherCount = 0;
+  let lastOtherCapped = false;
 
   /**
-   * Extracts the version segment from a path string.
-   * Returns the version string (e.g. "2.3.x", "main") or "" if not found.
-   * Works regardless of path prefix (e.g. "/agentgateway/2.3.x/" or "/2.3.x/").
+   * Extracts the version segment from a path: the first segment that is
+   * `main`, `latest`, `next`, or starts with `N.N`. "" when there is none.
+   * Works regardless of path prefix ("/agentgateway/2.3.x/" or "/2.3.x/").
+   * utils/search-data-by-version.html splits the index with the same rule.
    */
   function getVersionFromURL(pathname) {
-    var parts = pathname.split('/').filter(function(p) { return p !== ''; });
-    for (var i = 0; i < parts.length; i++) {
-      if (/^\d+\.\d+/.test(parts[i]) || /^(main|latest|next)$/.test(parts[i])) {
-        return parts[i];
-      }
+    const parts = pathname.split('/').filter((p) => p !== '');
+    for (const part of parts) {
+      if (/^\d+\.\d+/.test(part) || /^(main|latest|next)$/.test(part)) return part;
     }
     return '';
   }
 
+  const currentVersion = getVersionFromURL(window.location.pathname);
+
   /**
    * Whether search() can ever list a page of version `v` to a reader on a page
    * of version `current`. The index build and the result split both call this,
-   * so a page skipped at index time is exactly one that search() would drop.
+   * so a tree skipped at load time is exactly one that search() would drop.
    *   - On an unversioned page (blog, landing), every version is listed.
-   *   - On a versioned page: the current version, plus the dropdown's versions
-   *     under "Other versions". Unversioned pages are not listed there.
-   *   - An empty visibleVersions set disables the filter (see its comment).
+   *   - On a versioned page: the current version, plus the dropdown's versions.
+   *     Unversioned pages are not listed there.
+   *   - An empty visibleVersions set disables the filter.
    */
   function isListable(v, current) {
     if (!current || v === current) return true;
     return visibleVersions.size === 0 || visibleVersions.has(v);
   }
 
-  /**
-   * Preloads the search index by fetching data and adding it to the FlexSearch index.
-   * @returns {Promise<void>} A promise that resolves when the index is preloaded.
-   */
-  async function preloadIndex() {
+  // Resolves once the trees a reader needs FIRST are indexed: the current
+  // version on a versioned page, every tree on an unversioned one. Shared, so
+  // every caller waits on the same build instead of searching a half-filled
+  // index. A failed build clears the cache, so the next call retries.
+  let indexPromise = null;
+  let indexBuilt = false;
+  function preloadIndex() {
+    if (indexPromise) return indexPromise;
+    const wrapped = buildIndex().then(() => {
+      indexBuilt = true;
+    }, (err) => {
+      if (indexPromise === wrapped) indexPromise = null;
+      pageIndex = undefined;
+      sectionIndex = undefined;
+      pageId = 0;
+      throw err;
+    });
+    indexPromise = wrapped;
+    return indexPromise;
+  }
+
+  async function buildIndex() {
     const tokenize = '{{- site.Params.search.flexsearch.tokenize | default  "forward" -}}';
 
     // https://github.com/TryGhost/Ghost/pull/21148
@@ -346,48 +143,46 @@ document.addEventListener("DOMContentLoaded", function () {
       `[\u{4E00}-\u{9FFF}\u{3040}-\u{309F}\u{30A0}-\u{30FF}\u{AC00}-\u{D7A3}\u{3400}-\u{4DBF}\u{20000}-\u{2A6DF}\u{2A700}-\u{2B73F}\u{2B740}-\u{2B81F}\u{2B820}-\u{2CEAF}\u{2CEB0}-\u{2EBEF}\u{30000}-\u{3134F}\u{31350}-\u{323AF}\u{2EBF0}-\u{2EE5F}\u{F900}-\u{FAFF}\u{2F800}-\u{2FA1F}]|[0-9A-Za-zа-яÀ-ſЀ-ӿ؀-ۿঀ-৿Ḁ-ỿ֐-׿]+`,
       'mug'
     );
-    const encode = (str) => { return ('' + str).toLowerCase().match(regex) ?? []; }
+    const encode = (str) => { return ('' + str).toLowerCase().match(regex) ?? []; };
 
-    window.pageIndex = new FlexSearch.Document({
+    pageIndex = new FlexSearch.Document({
       tokenize,
       encode,
       cache: 100,
       document: {
         id: 'id',
-        store: ['title', 'crumb', 'version'],
-        index: "content"
+        store: ['title', 'breadcrumbs', 'version'],
+        index: 'content'
       }
     });
 
-    window.sectionIndex = new FlexSearch.Document({
+    sectionIndex = new FlexSearch.Document({
       tokenize,
       encode,
       cache: 100,
       document: {
         id: 'id',
         // pageId is stored, not tagged: search() buckets one search's hits by
-        // it, and nothing searches by tag any more.
-        store: ['title', 'content', 'url', 'display', 'crumb', 'pageId'],
-        index: "content"
+        // it, and nothing searches by tag.
+        store: ['title', 'content', 'url', 'display', 'pageId'],
+        index: 'content'
       }
     });
 
-    // Download only the trees search() could list from this page (see
-    // isListable), one file per tree. On the docs hub, agentgateway's six
-    // trees came to 18 MB in one file, while a `latest` page can list three of
-    // them. The current tree loads first and search is usable as soon as it is
-    // in. The other listable trees load after it, in the background, and show
-    // up under "Other versions" when they land. On an unversioned page every
+    // Download only the trees search() could list from this page, one file
+    // per tree. On the docs hub, agentgateway's six trees came to 18 MB in one
+    // file, while a `latest` page can list three of them. The current tree
+    // loads first and search is usable as soon as it is in. The other listable
+    // trees load after it, in the background. On an unversioned page every
     // tree is listable and all of them load before search is ready.
-    const currentVersion = getVersionFromURL(window.location.pathname);
     const keyOf = (v) => v || '_';
     const listable = Object.keys(searchDataURLs)
       .filter((key) => isListable(key === '_' ? '' : key, currentVersion));
     const first = currentVersion
       ? listable.filter((key) => key === keyOf(currentVersion))
       : listable;
-    // In dropdown order, so the versions a reader is most likely to want
-    // arrive first on a slow link.
+    // In dropdown order, so the versions a reader most likely wants arrive
+    // first on a slow link.
     const dropdownOrder = [...visibleVersions];
     const rank = (key) => {
       const i = dropdownOrder.indexOf(key);
@@ -411,8 +206,8 @@ document.addEventListener("DOMContentLoaded", function () {
     return resp.json();
   }
 
-  // Loaded one at a time, in the order given, re-rendering open results after
-  // each so "Other versions" fills in without another keystroke.
+  // Loaded one at a time, in the order given, re-running an open search after
+  // each so other versions fill in without another keystroke.
   async function loadLaterTrees(keys) {
     for (const key of keys) {
       await addTree(await fetchTree(key));
@@ -420,20 +215,19 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   }
 
+  // The dialog runs its search on the input's `input` event, so firing one
+  // re-renders the open results through the dialog's own code path.
   function refreshOpenResults() {
-    const active = getActiveSearchElement();
-    if (!active) return;
-    const { inputElement, resultsElement } = active;
-    if (!inputElement || !resultsElement || !inputElement.value) return;
-    if (document.activeElement !== inputElement || resultsElement.classList.contains('hx:hidden')) return;
-    delete resultsElement.dataset.query;
-    search({ target: inputElement });
+    const dialog = document.getElementById('hextra-search-dialog');
+    if (!dialog || !dialog.open) return;
+    const input = dialog.querySelector('.hextra-search-input');
+    if (!input || !input.value.trim()) return;
+    input.dispatchEvent(new Event('input'));
   }
 
   // Hand the main thread back between chunks so typing, scrolling, and the
   // caret stay responsive while a large index builds.
-  const yieldToMain = () => new Promise(resolve => setTimeout(resolve, 0));
-  let pageId = 0;
+  const yieldToMain = () => new Promise((resolve) => setTimeout(resolve, 0));
 
   async function addTree(data) {
     let sliceStart = performance.now();
@@ -444,13 +238,17 @@ document.addEventListener("DOMContentLoaded", function () {
       }
       let pageContent = '';
       ++pageId;
-      // Built at build time against the whole index, since a parent route can
-      // sit in another tree's file (utils/search-data-by-version.html).
-      const crumb = data[route].crumb || '';
+      // `crumb` is built at build time against the whole index, since a parent
+      // route can sit in another tree's file. It ends with the page's own
+      // title, which the dialog shows separately, so that part is dropped.
+      const crumbParts = (data[route].crumb || '').split(' > ').map((s) => s.trim()).filter(Boolean);
+      const breadcrumbs = crumbParts.slice(0, -1);
 
       for (const heading in data[route].data) {
-        const [hash, text] = heading.split('#');
-        const url = route.trimEnd('/') + (hash ? '#' + hash : '');
+        const separator = heading.indexOf('#');
+        const hash = separator === -1 ? heading : heading.slice(0, separator);
+        const text = separator === -1 ? '' : heading.slice(separator + 1);
+        const url = hash ? `${route}#${hash}` : route;
         const title = text || data[route].title;
 
         const content = data[route].data[heading] || '';
@@ -460,7 +258,6 @@ document.addEventListener("DOMContentLoaded", function () {
           id: url,
           url,
           title,
-          crumb,
           pageId: `page_${pageId}`,
           content: title,
           ...(paragraphs[0] && { display: paragraphs[0] })
@@ -471,7 +268,6 @@ document.addEventListener("DOMContentLoaded", function () {
             id: `${url}_${i}`,
             url,
             title,
-            crumb,
             pageId: `page_${pageId}`,
             content: paragraphs[i]
           });
@@ -480,99 +276,49 @@ document.addEventListener("DOMContentLoaded", function () {
         pageContent += ` ${title} ${content}`;
       }
 
-      window.pageIndex.add({
+      pageIndex.add({
         id: pageId,
         title: data[route].title,
-        crumb,
+        breadcrumbs,
         version: getVersionFromURL(route),
         content: pageContent
       });
-
     }
   }
 
   /**
-   * Performs a search based on the provided query and displays the results.
-   * @param {Event} e - The event object.
+   * Run the query and return page groups in the shape search-dialog.js renders.
+   * @param {string} query
    */
-  async function search(e) {
-    const input = e.target;
-    if (!input.value) {
-      hideSearchResults();
-      return;
-    }
-
-    // Debounce: keystrokes closer together than SEARCH_DEBOUNCE_MS render
-    // once, for the last of them. Every call below that sees a newer value
-    // returns, because the keyup for that value renders instead.
-    const query = input.value;
-    await new Promise(resolve => setTimeout(resolve, SEARCH_DEBOUNCE_MS));
-    if (input.value !== query) return;
-
-    // While the index builds, say so. An empty panel with no feedback read as
-    // search being broken on large sites.
-    if (!indexBuilt) showLoading();
-
-    // A keyup that lands while the index is still loading used to search the
-    // empty index, render "No results found", and never re-run. Wait for the
-    // build instead.
-    try {
-      await ensureIndex();
-    } catch (err) {
-      // Render nothing rather than "No results found", which would blame the
-      // query. The next keyup retries the load.
-      console.error('Search index failed to load:', err);
-      clearLoading();
-      return;
-    }
-    // Re-check after the wait. The user may have typed on, or left the box
-    // (clicking outside hides the results), and opening the panel now would
-    // pop it up over whatever they moved on to.
-    if (input.value !== query) return;
-    if (document.activeElement !== input) {
-      clearLoading();
-      return;
-    }
-
-    const { resultsElement } = getActiveSearchElement();
-    // Keys that don't change the value (arrows, Shift) also fire keyup. If this
-    // query's results are already on screen, leave them, and the highlighted
-    // result, alone.
-    if (resultsElement.dataset.query === query && !resultsElement.classList.contains('hx:hidden')) return;
-    resultsElement.dataset.query = query;
-    while (resultsElement.firstChild) {
-      resultsElement.removeChild(resultsElement.firstChild);
-    }
-    resultsElement.classList.remove('hx:hidden');
-
-    // Configurable search limits with sensible defaults
+  function performSearch(query) {
     const maxPageResults = parseInt('{{- site.Params.search.flexsearch.maxPageResults | default 50 -}}', 10);
     const maxSectionResults = parseInt('{{- site.Params.search.flexsearch.maxSectionResults | default 10 -}}', 10);
-    const currentVersion = getVersionFromURL(window.location.pathname);
 
     // Rank current-version pages ahead of other versions BEFORE the cap. When
     // several version trees hold the same pages, the top `maxPageResults` hits
-    // are otherwise whichever copies FlexSearch met first (on agentgateway.dev,
-    // blog posts and older trees), and the current version's pages, which are
-    // the only ones shown at the top, never make the cut.
-    const candidates = window.pageIndex.search(query, { limit: maxPageResults * 20, enrich: true, suggest: true })[0]?.result || [];
+    // are otherwise whichever copies FlexSearch met first, and the current
+    // version's pages never make the cut.
+    // Other versions get their own cap, so the "other versions" button can say
+    // how many there are even when the current version fills the list.
+    const candidates = pageIndex.search(query, { limit: maxPageResults * 20, enrich: true, suggest: true })[0]?.result || [];
+    const otherCandidates = currentVersion
+      ? candidates.filter((r) => r.doc.version !== currentVersion && isListable(r.doc.version, currentVersion))
+      : [];
+    lastOtherCapped = otherCandidates.length > maxPageResults;
     const pageResults = currentVersion
-      ? candidates.filter(r => r.doc.version === currentVersion)
-          .concat(candidates.filter(r => r.doc.version !== currentVersion))
-          .slice(0, maxPageResults)
+      ? candidates.filter((r) => r.doc.version === currentVersion).slice(0, maxPageResults)
+          .concat(otherCandidates.slice(0, maxPageResults))
       : candidates.slice(0, maxPageResults);
 
     // One section search for the whole query, bucketed by page, rather than
     // one search per page narrowed by the pageId tag. `limit` must be high
     // either way: FlexSearch applies it across the WHOLE index before a tag
-    // narrows it, so the default of 100 starved every page past the first
-    // hundred matching sections of a common term and dropped it from the
-    // results. Run per page, that high limit cost up to `maxPageResults` full
-    // searches per keystroke: on agentgateway.dev, about 4 seconds of main
-    // thread for "how to configure the gateway".
-    const wanted = new Set(pageResults.map(r => `page_${r.id}`));
+    // narrows it. Run per page, that high limit cost up to `maxPageResults`
+    // full searches per keystroke (about 4 s of main thread on
+    // agentgateway.dev for "how to configure the gateway").
+    const wanted = new Set(pageResults.map((r) => `page_${r.id}`));
     const sectionsByPage = new Map();
-    const sectionHits = window.sectionIndex.search(query, { limit: 100000, enrich: true, suggest: true })[0]?.result || [];
+    const sectionHits = sectionIndex.search(query, { limit: 100000, enrich: true, suggest: true })[0]?.result || [];
     for (const hit of sectionHits) {
       const key = hit.doc.pageId;
       if (!wanted.has(key)) continue;
@@ -580,7 +326,7 @@ document.addEventListener("DOMContentLoaded", function () {
       sectionsByPage.get(key).push(hit);
     }
 
-    const results = [];
+    const groups = [];
     const pageTitleMatches = {};
 
     for (let i = 0; i < pageResults.length; i++) {
@@ -588,245 +334,255 @@ document.addEventListener("DOMContentLoaded", function () {
       pageTitleMatches[i] = 0;
 
       const sectionResults = sectionsByPage.get(`page_${result.id}`) || [];
-      let isFirstItemOfPage = true
-      const occurred = {}
+      const occurred = {};
+      const version = result.doc.version || '';
+      const isOther = Boolean(currentVersion) && version !== currentVersion;
+      // Only the last MAX_CRUMBS levels, with no marker for the cut ones (an
+      // ellipsis took up room and told the reader nothing). Multi-section,
+      // multi-version sites have 5-6 levels ("Docs > Agentgateway on
+      // Kubernetes > Version 1.8.x > Documentation > ..."), which squeezed
+      // every level onto two lines in the dialog's one-row breadcrumb, and
+      // the levels nearest the page are the ones that tell results apart.
+      const fullCrumbs = result.doc.breadcrumbs || [];
+      const breadcrumbs = fullCrumbs.slice(-MAX_CRUMBS);
+      // Other-version results say which version they are from, first, unless
+      // a level that is still shown already names it ("Kgateway 2.1.x",
+      // "Version 1.7.x", "Main (in dev)"), which read as the version twice.
+      const names = [version, versionLabels[version]].filter(Boolean).map((s) => s.toLowerCase());
+      const named = breadcrumbs.some((c) => names.some((n) => c.toLowerCase().includes(n)));
+      const group = {
+        _page_rk: i,
+        _other: isOther,
+        route: '',
+        title: result.doc.title,
+        breadcrumbs: isOther && version && !named ? [version, ...breadcrumbs] : breadcrumbs,
+        matches: []
+      };
 
       const nResults = Math.min(sectionResults.length, maxSectionResults);
       for (let j = 0; j < nResults; j++) {
-        const { doc } = sectionResults[j]
-        const isMatchingTitle = doc.display !== undefined
-        if (isMatchingTitle) {
-          pageTitleMatches[i]++
+        const { doc } = sectionResults[j];
+        if (doc.display !== undefined) pageTitleMatches[i]++;
+        const { url, title } = doc;
+        const content = doc.display || doc.content;
+
+        // One row per section heading, with its best-matching paragraph.
+        // Every paragraph is indexed on its own, so keying on url + content
+        // (as upstream does) listed the same heading once per matching
+        // paragraph ("Supported Annotations" four times in a row).
+        if (occurred[url]) continue;
+        occurred[url] = true;
+        if (!group.route) group.route = url.split('#')[0];
+        group.matches.push({ route: url, title, content });
+      }
+
+      if (group.matches.length) groups.push(group);
+    }
+
+    // On a versioned page, other versions stay out of the list until the
+    // reader asks for them with the button at the end of the results.
+    lastOtherCount = groups.filter((g) => g._other).length;
+    const shown = showOtherVersions ? groups : groups.filter((g) => !g._other);
+
+    let optionId = 0;
+    return shown
+      .sort((a, b) => {
+        // Current version first, then upstream's order: pages whose headings
+        // matched the query, then FlexSearch's page rank.
+        if (a._other !== b._other) return a._other ? 1 : -1;
+        if (pageTitleMatches[a._page_rk] !== pageTitleMatches[b._page_rk]) {
+          return pageTitleMatches[b._page_rk] - pageTitleMatches[a._page_rk];
         }
-        const { url, title } = doc
-        const content = doc.display || doc.content
-
-        if (occurred[url + '@' + content]) continue
-        occurred[url + '@' + content] = true
-        results.push({
-          _page_rk: i,
-          _section_rk: j,
-          route: url,
-          prefix: isFirstItemOfPage ? result.doc.crumb : undefined,
-          children: { title, content }
-        })
-        isFirstItemOfPage = false
-      }
-    }
-    const sortedResults = results.sort((a, b) => {
-      if (a._page_rk === b._page_rk) return a._section_rk - b._section_rk;
-      if (pageTitleMatches[a._page_rk] !== pageTitleMatches[b._page_rk]) {
-        return pageTitleMatches[b._page_rk] - pageTitleMatches[a._page_rk];
-      }
-      return a._page_rk - b._page_rk;
-    });
-
-    // Group hits by section URL, collecting up to 3 excerpts per heading.
-    const routeMap = new Map();
-    const groupedResults = [];
-    for (const res of sortedResults) {
-      if (routeMap.has(res.route)) {
-        const group = routeMap.get(res.route);
-        if (res.children.content && group.excerpts.length < 3) {
-          group.excerpts.push(res.children.content);
-        }
-      } else {
-        const group = {
-          route: res.route,
-          prefix: res.prefix,
-          title: res.children.title,
-          excerpts: res.children.content ? [res.children.content] : []
-        };
-        routeMap.set(res.route, group);
-        groupedResults.push(group);
-      }
-    }
-
-    // Split by version segment so matching works regardless of URL path prefix.
-    let currentGroups, otherGroups;
-    if (currentVersion) {
-      currentGroups = groupedResults.filter(g => getVersionFromURL(g.route) === currentVersion);
-      otherGroups = groupedResults.filter(g => {
-        const v = getVersionFromURL(g.route);
-        return v !== currentVersion && isListable(v, currentVersion);
-      });
-    } else {
-      currentGroups = groupedResults;
-      otherGroups = [];
-    }
-
-    displayResults(currentGroups, otherGroups, query);
+        return a._page_rk - b._page_rk;
+      })
+      .map((res) => ({
+        id: `hextra-search-opt-${optionId++}`,
+        route: res.route,
+        title: res.title,
+        breadcrumbs: res.breadcrumbs,
+        matches: res.matches.map((match) => ({
+          id: `hextra-search-opt-${optionId++}`,
+          route: match.route,
+          title: match.title,
+          content: match.content
+        }))
+      }));
   }
 
-  /**
-   * Displays the search results on the page.
-   *
-   * @param {Array} groups - Current-version result groups (each with title + excerpts[]).
-   * @param {Array} otherGroups - Result groups from other versions.
-   * @param {string} query - The search query.
-   */
-  function displayResults(groups, otherGroups, query) {
-    const { resultsElement } = getActiveSearchElement();
-    if (!resultsElement) return;
+  // "Loading search…" line, shown under the input while the first trees are
+  // still being indexed. An empty dialog with no feedback read as search being
+  // broken on large sites. Hextra's dialog has no loading state of its own.
+  function loadingLine(show) {
+    const dialog = document.getElementById('hextra-search-dialog');
+    if (!dialog) return;
+    let line = dialog.querySelector('.hextra-search-loading');
+    if (!line && show) {
+      line = document.createElement('div');
+      line.className = 'hextra-search-loading';
+      line.textContent = loadingText;
+      const viewport = dialog.querySelector('[data-search-viewport]');
+      if (viewport) viewport.before(line);
+      else dialog.querySelector('.hextra-search')?.appendChild(line);
+    }
+    if (line) line.hidden = !show;
+  }
 
-    const totalResults = groups.length + otherGroups.length;
-
-    if (!totalResults) {
-      resultsElement.innerHTML = `<span class="hextra-search-no-result">{{ $noResultsFound | safeHTML }}</span>`;
-      // Announce no results to screen readers
-      const wrapper = resultsElement.closest('.hextra-search-wrapper');
-      const statusEl = wrapper ? wrapper.querySelector('.hextra-search-status') : null;
-      if (statusEl) {
-        statusEl.textContent = '{{ $noResultsFound | safeHTML }}';
+  // Scope line under the input: which version (and, when a site script sets
+  // one, which section) the results come from. Results from the current
+  // version are listed first, so a reader on an older version should not have
+  // to guess which version a result belongs to. Hidden when there is nothing
+  // to say (an unversioned page with no section set).
+  const versionLabels = JSON.parse('{{ $versionLabels | jsonify }}');
+  const scopeText = '{{ $searchScope | safeHTML }}';
+  const scope = { section: '', version: currentVersion ? (versionLabels[currentVersion] || currentVersion) : '' };
+  function renderScope() {
+    const dialog = document.getElementById('hextra-search-dialog');
+    if (!dialog) return;
+    let line = dialog.querySelector('.hextra-search-scope');
+    if (!line) {
+      line = document.createElement('div');
+      line.className = 'hextra-search-scope';
+      const lead = document.createElement('span');
+      lead.className = 'hextra-search-scope-lead';
+      lead.textContent = scopeText;
+      line.appendChild(lead);
+      for (const key of ['section', 'version']) {
+        const chip = document.createElement('span');
+        chip.className = 'hextra-search-scope-chip';
+        chip.dataset.scope = key;
+        line.appendChild(chip);
       }
+      const wrapper = dialog.querySelector('.hextra-search-input-wrapper');
+      if (wrapper) wrapper.after(line);
+      else dialog.querySelector('.hextra-search')?.prepend(line);
+    }
+    for (const key of ['section', 'version']) {
+      const chip = line.querySelector(`[data-scope="${key}"]`);
+      chip.textContent = key === 'version' && scope.version && showOtherVersions ? allVersionsText : scope[key];
+      chip.hidden = !scope[key];
+    }
+    line.hidden = !scope.section && !scope.version;
+  }
+
+  // "See results in other versions (N)": a button after the last result on a
+  // versioned page, shown only when other versions have matches. Readers expect
+  // search to stay in the version they are reading, as the scope line says, so
+  // other versions are opt-in. Pressed, it lists them after the current
+  // version (each names its version first in the breadcrumb) and turns into
+  // "Show only <version>". The choice lasts until the page changes.
+  // Hextra rebuilds the list on every search, so an observer puts the button
+  // back after each render. It is not a role="option" row, so the arrow keys
+  // and Enter skip it.
+  const otherVersionsText = '{{ $otherVersions | safeHTML }}';
+  const onlyVersionText = '{{ $onlyVersion | safeHTML }}';
+  const allVersionsText = '{{ $allVersions | safeHTML }}';
+  function renderVersionSwitch() {
+    const dialog = document.getElementById('hextra-search-dialog');
+    const list = dialog && dialog.querySelector('.hextra-search-results');
+    if (!list) return;
+    const input = dialog.querySelector('.hextra-search-input');
+    let row = list.querySelector('.hextra-search-version-switch');
+    if (!currentVersion || !input || !input.value.trim() || !lastOtherCount) {
+      if (row) row.remove();
       return;
     }
-
-    // Append text with highlighted matches using safe text nodes.
-    function appendHighlightedText(container, text, query) {
-      if (!text) return;
-      if (!query) {
-        container.textContent = text;
-        return;
-      }
-
-      const escapedQuery = query.replace(/[-\\^$*+?.()|[\]{}]/g, '\\$&');
-      if (!escapedQuery) {
-        container.textContent = text;
-        return;
-      }
-
-      const regex = new RegExp(escapedQuery, 'gi');
-      let lastIndex = 0;
-      let match;
-      while ((match = regex.exec(text)) !== null) {
-        if (match.index > lastIndex) {
-          container.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
-        }
-        const span = document.createElement('span');
-        span.className = 'hextra-search-match';
-        span.textContent = match[0];
-        container.appendChild(span);
-        lastIndex = match.index + match[0].length;
-      }
-      if (lastIndex < text.length) {
-        container.appendChild(document.createTextNode(text.slice(lastIndex)));
-      }
+    if (!row) {
+      row = document.createElement('li');
+      row.className = 'hextra-search-version-switch';
+      row.setAttribute('role', 'presentation');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.addEventListener('click', () => {
+        showOtherVersions = !showOtherVersions;
+        renderScope();
+        refreshOpenResults();
+        // The button is at the end of the list: show the new results from the
+        // top, and give focus back to the box so typing and Enter still work.
+        const scroller = list.closest('[data-search-viewport]') || list.parentElement;
+        if (scroller) scroller.scrollTop = 0;
+        list.scrollTop = 0;
+        input.focus({ preventScroll: true });
+      });
+      row.appendChild(button);
+      list.appendChild(row);
     }
-
-    function handleMouseMove(e) {
-      const target = e.target.closest('a');
-      if (target) {
-        const active = resultsElement.querySelector('a.hextra-search-active');
-        if (active) {
-          active.classList.remove('hextra-search-active');
-        }
-        target.classList.add('hextra-search-active');
-      }
-    }
-
-    function buildResultItem(group, index) {
-      const li = document.createElement('li');
-      const link = document.createElement('a');
-      link.dataset.index = index;
-      link.href = group.route;
-      if (index === 0) {
-        link.classList.add('hextra-search-active');
-      }
-
-      const title = document.createElement('div');
-      title.className = 'hextra-search-title';
-      appendHighlightedText(title, group.title, query);
-      link.appendChild(title);
-
-      for (const excerpt of group.excerpts) {
-        const excerptEl = document.createElement('div');
-        excerptEl.className = 'hextra-search-excerpt';
-        appendHighlightedText(excerptEl, excerpt, query);
-        link.appendChild(excerptEl);
-      }
-
-      li.appendChild(link);
-      li.addEventListener('mousemove', handleMouseMove);
-      li.addEventListener('keydown', handleKeyDown);
-      link.addEventListener('click', finishSearch);
-      return li;
-    }
-
-    const fragment = document.createDocumentFragment();
-
-    // Build version-grouped list of result items into a container element.
-    // Returns the next available index after all items are appended.
-    function renderByVersion(container, versionedGroups, startIndex) {
-      const versionBuckets = new Map();
-      for (const group of versionedGroups) {
-        const v = getVersionFromURL(group.route);
-        if (!versionBuckets.has(v)) versionBuckets.set(v, []);
-        versionBuckets.get(v).push(group);
-      }
-      let idx = startIndex;
-      for (const [version, vGroups] of versionBuckets) {
-        const vHeader = document.createElement('div');
-        vHeader.className = 'hextra-search-prefix';
-        vHeader.textContent = version || 'Other';
-        container.appendChild(vHeader);
-        for (const group of vGroups) {
-          container.appendChild(buildResultItem(group, idx++));
-        }
-      }
-      return idx;
-    }
-
-    // If no current-version results, show a note and render other versions as primary.
-    if (groups.length === 0 && otherGroups.length > 0) {
-      const note = document.createElement('div');
-      note.className = 'hextra-search-prefix';
-      note.textContent = 'No results in this version — showing other versions';
-      fragment.appendChild(note);
-      renderByVersion(fragment, otherGroups, 0);
-      resultsElement.appendChild(fragment);
-      resultsElement.dataset.count = otherGroups.length;
-    } else {
-      // Render current-version results.
-      for (let i = 0; i < groups.length; i++) {
-        const group = groups[i];
-        if (group.prefix) {
-          const prefix = document.createElement('div');
-          prefix.className = 'hextra-search-prefix';
-          prefix.textContent = group.prefix;
-          fragment.appendChild(prefix);
-        }
-        fragment.appendChild(buildResultItem(group, i));
-      }
-
-      // Render other-version results in a collapsible block, grouped by version.
-      if (otherGroups.length > 0) {
-        const details = document.createElement('details');
-        details.className = 'hextra-search-other-versions';
-        const summary = document.createElement('summary');
-        summary.className = 'hextra-search-prefix';
-        summary.style.cursor = 'pointer';
-        summary.style.listStyle = 'none';
-        summary.textContent = 'Other versions (' + otherGroups.length + ')';
-        details.appendChild(summary);
-
-        const otherList = document.createElement('ul');
-        renderByVersion(otherList, otherGroups, groups.length);
-        details.appendChild(otherList);
-        fragment.appendChild(details);
-      }
-
-      resultsElement.appendChild(fragment);
-      resultsElement.dataset.count = groups.length;
-    }
-
-    // Announce results count to screen readers
-    const wrapper = resultsElement.closest('.hextra-search-wrapper');
-    const statusEl = wrapper ? wrapper.querySelector('.hextra-search-status') : null;
-    if (statusEl) {
-      statusEl.textContent = totalResults > 0
-        ? resultsFoundTemplate.replace('%d', totalResults.toString())
-        : '{{ $noResultsFound | safeHTML }}';
-    }
+    const label = showOtherVersions
+      ? onlyVersionText.replace('%s', scope.version)
+      : `${otherVersionsText} (${lastOtherCount}${lastOtherCapped ? '+' : ''})`;
+    const button = row.firstChild;
+    if (button.textContent !== label) button.textContent = label;
+    button.setAttribute('aria-pressed', showOtherVersions ? 'true' : 'false');
   }
+  function watchResults() {
+    const list = document.querySelector('#hextra-search-dialog .hextra-search-results');
+    if (!list || !currentVersion) return;
+    new MutationObserver(renderVersionSwitch).observe(list, { childList: true });
+  }
+
+  function initDialogExtras() {
+    renderScope();
+    watchResults();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initDialogExtras, { once: true });
+  else initDialogExtras();
+
+  let searchSeq = 0;
+  async function search(query) {
+    // Debounce: calls closer together than SEARCH_DEBOUNCE_MS do the work
+    // once, for the last of them. Earlier calls return nothing; the dialog
+    // drops their results anyway, because the input has moved on.
+    const seq = ++searchSeq;
+    await new Promise((resolve) => setTimeout(resolve, SEARCH_DEBOUNCE_MS));
+    if (seq !== searchSeq) return [];
+
+    if (!indexBuilt) loadingLine(true);
+    try {
+      await preloadIndex();
+    } finally {
+      loadingLine(false);
+    }
+    // Also after the dialog renders these results: with no current-version
+    // matches it shows its empty state, and clearing an already-empty list
+    // fires no mutation for the observer to catch.
+    setTimeout(renderVersionSwitch, 0);
+    return performSearch(query);
+  }
+
+  // Build the index once the page is idle, so it is usually ready by the time
+  // a reader opens search. On the docs hub the agentgateway index took about
+  // 3.5 s to first results when it waited for focus, which read as search
+  // being broken. Skipped when the reader asked the browser to save data;
+  // opening the dialog still loads it then.
+  // {{ if $preload }}
+  (function schedulePreload() {
+    if (navigator.connection && navigator.connection.saveData) return;
+    const start = () => preloadIndex().catch((err) => console.error('Search index failed to load:', err));
+    const whenIdle = () => {
+      if ('requestIdleCallback' in window) {
+        requestIdleCallback(start, { timeout: 3000 });
+      } else {
+        setTimeout(start, 1000);
+      }
+    };
+    if (document.readyState === 'complete') {
+      whenIdle();
+    } else {
+      window.addEventListener('load', whenIdle, { once: true });
+    }
+  })();
+  // {{ end }}
+
+  window.hextraSearch = {
+    preload: preloadIndex,
+    search,
+  };
+
+  // For site scripts that narrow results by section (agentgateway's
+  // search-section-priority.js): name the section in the scope line.
+  window.extrasSearchScope = {
+    setSection(label) {
+      scope.section = label || '';
+      renderScope();
+    },
+  };
 })();
