@@ -10,9 +10,10 @@
 // What this file adds over upstream, all for multi-version sites:
 //   1. One search-data file per version tree (utils/search-data-by-version.html),
 //      downloading only the trees a reader can list from the current page.
-//   2. Results from the current version first; other versions after them, with
-//      the version prepended to their breadcrumbs, and only versions the
-//      version dropdown shows.
+//   2. On a versioned page, results from the current version only. A button
+//      after the last result ("See results in other versions (N)") adds the
+//      other versions the dropdown shows, after the current ones, with the
+//      version prepended to their breadcrumbs.
 //   3. One section search per query, bucketed by page, with a high limit.
 //      Upstream runs one search per page narrowed by a tag, under FlexSearch's
 //      default limit of 100 applied across the WHOLE index, which returned no
@@ -58,6 +59,9 @@
 // {{ $versionLabels := dict }}
 // {{ range $verEntries }}{{ $label := trim (.dropdown | default .version) " " }}{{ if not $label }}{{ $label = .version }}{{ end }}{{ $versionLabels = merge $versionLabels (dict (.linkVersion | default .version) $label) }}{{ end }}
 // {{ $searchScope := (T "searchScope") | default "Searching" }}
+// {{ $otherVersions := (T "searchOtherVersions") | default "See results in other versions" }}
+// {{ $onlyVersion := (T "searchOnlyVersion") | default "Show only %s" }}
+// {{ $allVersions := (T "searchAllVersions") | default "All versions" }}
 
 (function () {
   // Version key ("_" for unversioned) -> URL of that tree's search data.
@@ -74,6 +78,11 @@
   let pageIndex;
   let sectionIndex;
   let pageId = 0;
+  // Whether the reader asked for other versions' results (the button at the
+  // end of the list), and how many other-version pages the last search found.
+  let showOtherVersions = false;
+  let lastOtherCount = 0;
+  let lastOtherCapped = false;
 
   /**
    * Extracts the version segment from a path: the first segment that is
@@ -289,11 +298,16 @@
     // several version trees hold the same pages, the top `maxPageResults` hits
     // are otherwise whichever copies FlexSearch met first, and the current
     // version's pages never make the cut.
+    // Other versions get their own cap, so the "other versions" button can say
+    // how many there are even when the current version fills the list.
     const candidates = pageIndex.search(query, { limit: maxPageResults * 20, enrich: true, suggest: true })[0]?.result || [];
+    const otherCandidates = currentVersion
+      ? candidates.filter((r) => r.doc.version !== currentVersion && isListable(r.doc.version, currentVersion))
+      : [];
+    lastOtherCapped = otherCandidates.length > maxPageResults;
     const pageResults = currentVersion
-      ? candidates.filter((r) => r.doc.version === currentVersion)
-          .concat(candidates.filter((r) => r.doc.version !== currentVersion && isListable(r.doc.version, currentVersion)))
-          .slice(0, maxPageResults)
+      ? candidates.filter((r) => r.doc.version === currentVersion).slice(0, maxPageResults)
+          .concat(otherCandidates.slice(0, maxPageResults))
       : candidates.slice(0, maxPageResults);
 
     // One section search for the whole query, bucketed by page, rather than
@@ -330,13 +344,17 @@
       // the levels nearest the page are the ones that tell results apart.
       const fullCrumbs = result.doc.breadcrumbs || [];
       const breadcrumbs = fullCrumbs.length > MAX_CRUMBS ? ['…', ...fullCrumbs.slice(-MAX_CRUMBS)] : fullCrumbs;
+      // Other-version results say which version they are from, first, unless
+      // a level that is still shown already names it ("Kgateway 2.1.x",
+      // "Version 1.7.x", "Main (in dev)"), which read as the version twice.
+      const names = [version, versionLabels[version]].filter(Boolean).map((s) => s.toLowerCase());
+      const named = breadcrumbs.some((c) => names.some((n) => c.toLowerCase().includes(n)));
       const group = {
         _page_rk: i,
         _other: isOther,
         route: '',
         title: result.doc.title,
-        // Other-version results say which version they are from, first.
-        breadcrumbs: isOther && version ? [version, ...breadcrumbs] : breadcrumbs,
+        breadcrumbs: isOther && version && !named ? [version, ...breadcrumbs] : breadcrumbs,
         matches: []
       };
 
@@ -360,8 +378,13 @@
       if (group.matches.length) groups.push(group);
     }
 
+    // On a versioned page, other versions stay out of the list until the
+    // reader asks for them with the button at the end of the results.
+    lastOtherCount = groups.filter((g) => g._other).length;
+    const shown = showOtherVersions ? groups : groups.filter((g) => !g._other);
+
     let optionId = 0;
-    return groups
+    return shown
       .sort((a, b) => {
         // Current version first, then upstream's order: pages whose headings
         // matched the query, then FlexSearch's page rank.
@@ -434,13 +457,73 @@
     }
     for (const key of ['section', 'version']) {
       const chip = line.querySelector(`[data-scope="${key}"]`);
-      chip.textContent = scope[key];
+      chip.textContent = key === 'version' && scope.version && showOtherVersions ? allVersionsText : scope[key];
       chip.hidden = !scope[key];
     }
     line.hidden = !scope.section && !scope.version;
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', renderScope, { once: true });
-  else renderScope();
+
+  // "See results in other versions (N)": a button after the last result on a
+  // versioned page, shown only when other versions have matches. Readers expect
+  // search to stay in the version they are reading, as the scope line says, so
+  // other versions are opt-in. Pressed, it lists them after the current
+  // version (each names its version first in the breadcrumb) and turns into
+  // "Show only <version>". The choice lasts until the page changes.
+  // Hextra rebuilds the list on every search, so an observer puts the button
+  // back after each render. It is not a role="option" row, so the arrow keys
+  // and Enter skip it.
+  const otherVersionsText = '{{ $otherVersions | safeHTML }}';
+  const onlyVersionText = '{{ $onlyVersion | safeHTML }}';
+  const allVersionsText = '{{ $allVersions | safeHTML }}';
+  function renderVersionSwitch() {
+    const dialog = document.getElementById('hextra-search-dialog');
+    const list = dialog && dialog.querySelector('.hextra-search-results');
+    if (!list) return;
+    const input = dialog.querySelector('.hextra-search-input');
+    let row = list.querySelector('.hextra-search-version-switch');
+    if (!currentVersion || !input || !input.value.trim() || !lastOtherCount) {
+      if (row) row.remove();
+      return;
+    }
+    if (!row) {
+      row = document.createElement('li');
+      row.className = 'hextra-search-version-switch';
+      row.setAttribute('role', 'presentation');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.addEventListener('click', () => {
+        showOtherVersions = !showOtherVersions;
+        renderScope();
+        refreshOpenResults();
+        // The button is at the end of the list: show the new results from the
+        // top, and give focus back to the box so typing and Enter still work.
+        const scroller = list.closest('[data-search-viewport]') || list.parentElement;
+        if (scroller) scroller.scrollTop = 0;
+        list.scrollTop = 0;
+        input.focus({ preventScroll: true });
+      });
+      row.appendChild(button);
+      list.appendChild(row);
+    }
+    const label = showOtherVersions
+      ? onlyVersionText.replace('%s', scope.version)
+      : `${otherVersionsText} (${lastOtherCount}${lastOtherCapped ? '+' : ''})`;
+    const button = row.firstChild;
+    if (button.textContent !== label) button.textContent = label;
+    button.setAttribute('aria-pressed', showOtherVersions ? 'true' : 'false');
+  }
+  function watchResults() {
+    const list = document.querySelector('#hextra-search-dialog .hextra-search-results');
+    if (!list || !currentVersion) return;
+    new MutationObserver(renderVersionSwitch).observe(list, { childList: true });
+  }
+
+  function initDialogExtras() {
+    renderScope();
+    watchResults();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initDialogExtras, { once: true });
+  else initDialogExtras();
 
   let searchSeq = 0;
   async function search(query) {
@@ -457,6 +540,10 @@
     } finally {
       loadingLine(false);
     }
+    // Also after the dialog renders these results: with no current-version
+    // matches it shows its empty state, and clearing an already-empty list
+    // fires no mutation for the observer to catch.
+    setTimeout(renderVersionSwitch, 0);
     return performSearch(query);
   }
 

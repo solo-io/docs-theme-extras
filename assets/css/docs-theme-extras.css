@@ -2277,6 +2277,37 @@ i.section-dropdown-icon {
   background: rgba(255, 255, 255, 0.1);
 }
 
+/* Search dialog: "See results in other versions (N)" / "Show only <version>",
+   the button after the last result on a versioned page (assets/js/flexsearch.js
+   adds it). Same shape as agentgateway's mode switcher, so the two read as one
+   kind of control when both are there. */
+.hextra-search-version-switch {
+  list-style: none;
+  padding: 0.75rem 1rem;
+  margin-top: 0.5rem;
+  border-top: 1px solid #e5e7eb;
+}
+.dark .hextra-search-version-switch {
+  border-top-color: #262626;
+}
+.hextra-search-version-switch > button {
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  text-align: center;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 0.375rem;
+  cursor: pointer;
+}
+.hextra-search-version-switch > button:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+.dark .hextra-search-version-switch > button:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
 /* Search dialog layout (Hextra v0.13). Hextra sizes the dialog for short
    breadcrumbs and short pages; docs sites have deep paths and long section
    titles, which read as cramped at 640px with no space between pages. */
