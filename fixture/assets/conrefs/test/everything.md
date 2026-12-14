@@ -171,6 +171,13 @@ A GitHub callout whose body embeds all three inline shortcodes: a `reuse` snippe
 > [!NOTE]
 > MARKER_GH_CALLOUT_SHORTCODE_LEAD. Reuse: {{< reuse "conrefs/test/snippet.md" >}} {{< version include-if="v2" >}}MARKER_VERSION_IN_GH_CALLOUT. v2-only sentence inside a GitHub-native callout.{{< /version >}} {{% conditional-text include-if="test" %}}COND_IN_GH_CALLOUT. Build-gated sentence inside a GitHub-native callout.{{% /conditional-text %}}
 
+### Foldable
+
+A `-` after the type renders the alert collapsed behind a toggle button, with the text after it as the title. A `+` renders it foldable but open.
+
+> [!WARNING]- MARKER_FOLD_TITLE
+> MARKER_FOLD_BODY The body stays hidden until the reader opens the alert.
+
 ### Inside a table cell
 
 GitHub `[!NOTE]` styling can't live inside a table cell — GFM-alert syntax is block-level and a cell parses inline-only — so the in-cell "callout" is faked with `<br><br>` breaks and a bold `**Note**` lead-in. The inline `--set` code span still rides the reuse render path, so this also guards that `harden-code-typography` keeps a code span's `--` intact in a plain (non-shortcode) cell.
@@ -204,6 +211,14 @@ A GitHub callout that lives in a `reuse` snippet and is pulled into a percent-fo
 {{% version include-if="v2" %}}{{< card link="../rebased/" title="Companion view" description="The same content rendered through the alternate render path." icon="document-duplicate" >}}{{% /version %}}
 {{< card link="https://github.com/solo-io/docs" title="solo-io/docs" description="Source repository for the docs framework." icon="github" >}}
 {{< card link="https://imfing.github.io/hextra/" title="Hextra theme" description="Upstream theme this module overlays. Uses the code icon, which renders both as a Heroicon SVG (module) and as a Material Icon (docs); present in both maps." icon="code" >}}
+{{< /cards >}}
+
+### Card with a remote icon
+
+The `card` shortcode hands its `icon` to Hextra's icon partial, so a remote icon works here too.
+
+{{< cards >}}
+  {{< card link="../rebased/" title="MARKER_CARD_REMOTE_ICON Lucide icon" description="A card whose icon comes from Lucide." icon="lucide:server" >}}
 {{< /cards >}}
 
 ## Checklist
@@ -439,6 +454,10 @@ MARKER_REUSE_APPEND. The combined table appears below:
 
 The icon shortcode emits inline SVG: {{< icon "github" >}}
 
+### Remote icons
+
+A provider prefix fetches the icon at build time and inlines it as SVG: MARKER_ICON_LUCIDE {{< icon "lucide:rocket" >}}, MARKER_ICON_TABLER {{< icon "tabler:database" >}}, MARKER_ICON_SIMPLE {{< icon "simple:kubernetes" >}}, next to the built-in set, MARKER_ICON_BUILTIN {{< icon "academic-cap" >}}. MARKER_ICON_END
+
 ### Mermaid diagram
 
 The fixture renders mermaid both fenced and as a shortcode equivalent. Hextra renders fenced ` ```mermaid ` blocks via JavaScript at load time.
@@ -450,6 +469,17 @@ sequenceDiagram
     A->>B: MARKER_MERMAID_REQUEST
     B-->>A: MARKER_MERMAID_RESPONSE
 ```
+
+### Mermaid diagram inside a details block
+
+A diagram that starts hidden must still render, including when the PDF build opens every block programmatically.
+
+{{< details title="A diagram inside a closed details block" >}}
+```mermaid
+graph LR
+    A[MARKER_MERMAID_IN_DETAILS] --> B[Rendered]
+```
+{{< /details >}}
 
 ### SVG diagram with link
 
@@ -486,6 +516,28 @@ An inline SVG with `role="img"` and `aria-label` (so screen readers announce the
   <text x="195" y="44" text-anchor="middle" font-family="-apple-system, system-ui, sans-serif" font-size="14" fill="#1a1a1a">Server</text>
 </svg>
 </a>
+
+### Image gallery (grid)
+
+Images from the global `assets/` directory in a grid. Clicking one opens the lightbox, where the arrow keys move between images.
+
+{{< gallery type="grid" cols="3" >}}
+  {{< gallery-item src="img/test/tile-sample.png" caption="MARKER_GALLERY_GRID_1 Tile sample" >}}
+  {{< gallery-item src="video/demo.jpg" caption="MARKER_GALLERY_GRID_2 Demo poster" >}}
+  {{< gallery-item src="video/pair.jpg" caption="MARKER_GALLERY_GRID_3 Pair poster" >}}
+{{< /gallery >}}
+
+### Image gallery (carousel)
+
+The carousel shows about three images at a time, so it holds five for its arrows to have somewhere to go.
+
+{{< gallery type="carousel" >}}
+  {{< gallery-item src="img/test/tile-sample.png" caption="MARKER_GALLERY_CAROUSEL_1 Tile sample" >}}
+  {{< gallery-item src="video/demo.jpg" caption="MARKER_GALLERY_CAROUSEL_2 Demo poster" >}}
+  {{< gallery-item src="video/pair.jpg" caption="MARKER_GALLERY_CAROUSEL_3 Pair poster" >}}
+  {{< gallery-item src="video/pair-dark.jpg" caption="MARKER_GALLERY_CAROUSEL_4 Pair poster, dark" >}}
+  {{< gallery-item src="img/test/tile-sample.png" caption="MARKER_GALLERY_CAROUSEL_5 Tile sample again" >}}
+{{< /gallery >}}
 
 ## Internal links via the link shortcode
 

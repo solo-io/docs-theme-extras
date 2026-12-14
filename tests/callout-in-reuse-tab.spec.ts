@@ -41,8 +41,14 @@ function bodyHtml(): string {
 // The rendered body of the reused-in-tab alert: from the data-alert-type div
 // that carries MARKER_REUSE_TAB_LEAD up to its copy-md body-end sentinel.
 function reuseTabAlert(html: string): string {
-  const m = html.match(/<div data-alert-type[\s\S]*?MARKER_REUSE_TAB_LEAD[\s\S]*?data-alert-md-end/);
-  return m ? m[0] : "";
+  const lead = html.indexOf("MARKER_REUSE_TAB_LEAD");
+  if (lead === -1) return "";
+  // The alert that opens closest before the marker (attribute order changed in
+  // the Hextra v0.13 markup, so match on the attribute, not its position).
+  const start = html.lastIndexOf("<div data-alert=", lead);
+  const end = html.indexOf("data-alert-md-end", lead);
+  if (start === -1 || end === -1) return "";
+  return html.slice(start, end + "data-alert-md-end".length);
 }
 
 test.describe("GH-style callout reused inside a tab", () => {
@@ -69,9 +75,9 @@ test.describe("GH-style callout reused inside a tab", () => {
     const body = bodyHtml();
     for (const m of body.matchAll(/<pre[^>]*>([\s\S]*?)<\/pre>/g)) {
       // The callout's OWN fenced code is a legitimate <pre>; only the wrapper
-      // markup leaking (hx:w-full / data-alert-type / hx:mt-6) is the bug.
+      // markup leaking (hx:w-full / data-alert-type / hx:mt-6 / hextra-alert) is the bug.
       expect(m[1], "alert wrapper rendered as literal code — the tab re-render leaked it").not.toMatch(
-        /hx:w-full|data-alert-type|hx:mt-6/,
+        /hx:w-full|data-alert-type|hx:mt-6|hextra-alert/,
       );
     }
   });

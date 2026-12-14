@@ -126,6 +126,9 @@ test.describe("version dropdown lists the configured versions", () => {
 test.describe("mermaid renders as SVG", () => {
   test("everything page produces an svg under each pre.mermaid", async ({ page }) => {
     await page.goto(EVERYTHING);
+    // One fixture diagram sits in a closed <details>; open it, as the PDF
+    // build does, so every diagram can be checked for visibility.
+    await page.evaluate(() => document.querySelectorAll("details").forEach((d) => (d.open = true)));
     const containers = page.locator("pre.mermaid");
     const count = await containers.count();
     expect(count).toBeGreaterThan(0);

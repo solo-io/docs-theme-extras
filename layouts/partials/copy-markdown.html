@@ -226,14 +226,15 @@
 {{- /* Reconstruct GitHub alerts as blockquotes so the copied markdown keeps the
        `> [!TYPE]` syntax instead of flattening to a bare label + body text.
        github-style-alert.html tags the box with data-alert-copyas (the native
-       type to export as) and marks the body end with a <!--/alert-md--> sentinel;
-       drop the icon/label row and the two body-wrapper divs, capture the body up
+       type to export as) and marks the body end with a <span data-alert-md-end>
+       sentinel; drop the title row (a <p>, or a <button> on a foldable alert)
+       and the body-wrapper div(s), capture the body up
        to the sentinel (robust to nested divs like a code block's chroma wrapper),
        and wrap it in a <blockquote> whose first paragraph is the [!TYPE] marker.
        transform.HTMLToMarkdown then emits `> [!TYPE]` with the `>`-prefixed body
        (custom types export as their native copyAs, e.g. [!SOLO] → [!TIP]).
        No-op when no alert is present. */ -}}
-{{- $html = $html | replaceRE `(?s)<div[^>]*data-alert-copyas="([^"]*)"[^>]*>\s*<p[^>]*hx:font-medium[^>]*>.*?</p>\s*<div[^>]*>\s*<div[^>]*>(.*?)<span data-alert-md-end></span>\s*</div>\s*</div>\s*</div>` "<blockquote><p>[!$1]</p>$2</blockquote>" -}}
+{{- $html = $html | replaceRE `(?s)<div[^>]*data-alert-copyas="([^"]*)"[^>]*>\s*(?:<p[^>]*hextra-alert-title[^>]*>.*?</p>|<button[^>]*hextra-alert-toggle[^>]*>.*?</button>)\s*<div[^>]*hextra-alert-content[^>]*>\s*(?:<div[^>]*hextra-alert-content-inner[^>]*>)?(.*?)<span data-alert-md-end></span>\s*(?:</div>\s*)?</div>\s*</div>` "<blockquote><p>[!$1]</p>$2</blockquote>" -}}
 {{- /* Pre-convert data tables to GFM. transform.HTMLToMarkdown flattens some
        tables (e.g. github-table schema tables) to pipe-less text, so we build
        the GFM ourselves and swap each table for an inert placeholder that
