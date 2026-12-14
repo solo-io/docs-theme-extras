@@ -24,9 +24,9 @@ deliberately, one PR at a time. Never use floating refs in production hugo confi
 
 ---
 
-## [Unreleased]
+## [0.9.0] — 2026-12-14
 
-Minor: Hextra v0.12.3 → v0.13.0. Search moves from the inline navbar box to Hextra's ⌘K dialog, alerts move to Hextra's `hextra-alert` markup and can fold, and Mermaid renders only visible diagrams. Consumers need no content edits.
+Minor: Hextra v0.12.3 → v0.13.0. Search moves from the inline navbar box to Hextra's ⌘K dialog, alerts move to Hextra's `hextra-alert` markup and can fold, and Mermaid renders only visible diagrams. Consumers need no content edits, but a site that overrides Hextra layouts has to update them, or search can stop working without an error. Check each override against Hextra v0.13: a custom `baseof.html` must render `components/search-dialog.html` (agentregistry's had no dialog, so the search button did nothing), a custom navbar calls `search.html` with `(dict "icon" …)` and styles `.hextra-search-trigger` instead of `.hextra-search-wrapper` (agentgateway, kgateway), and layouts that use `var(--navbar-height)` switch to `var(--hextra-navbar-height)` (agentgateway, the docs hub). 
 
 ### Change — search uses Hextra's ⌘K dialog (`assets/js/flexsearch.js`, `_partials/scripts/search.html`, `_partials/navbar.html`, `assets/css/brand-oss.css`, `assets/css/docs-theme-extras.css`, `tests/search-results.spec.ts`)
 
