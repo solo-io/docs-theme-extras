@@ -213,12 +213,15 @@ test.describe("search results", () => {
       await expect(line.locator('[data-scope="section"]')).toHaveText("Kubernetes");
     });
 
-    test("is hidden on an unversioned page with no section", async ({ page }) => {
-      test.skip(!built(PAGE), `${PAGE} is not in this build`);
+    test("names the default version on a page above the version level", async ({ page }) => {
+      // The fixture has no `latest` tree, so the default is the dropdown's
+      // first version with a tree, `main`.
+      test.skip(!built(PAGE) || !built(MAIN_PAGE), `${PAGE} or ${MAIN_PAGE} is not in this build`);
       await page.goto(PAGE);
       await page.locator(".hextra-search-trigger:visible").first().click();
-      await expect(page.locator(`${DIALOG} .hextra-search-input`)).toBeVisible();
-      await expect(page.locator(`${DIALOG} .hextra-search-scope`)).toBeHidden();
+      const line = page.locator(`${DIALOG} .hextra-search-scope`);
+      await expect(line).toBeVisible();
+      await expect(line.locator('[data-scope="version"]')).toHaveText("main (dev)");
     });
   });
 
@@ -394,10 +397,9 @@ test.describe("search results", () => {
       expect(versions, "an unversioned page was indexed on a versioned page").not.toContain("");
     });
 
-    test("an unversioned page still indexes and lists every version", async ({ page }) => {
-      // search() filters nothing on an unversioned page, so skipping a version
-      // there would drop results it used to show.
-      await patchSearch(page, PAGE, {
+    test("a page above the version level indexes every version and lists them on request", async ({ page }) => {
+      // Every tree stays reachable through "All versions", so none is skipped.
+      const fetched = await patchSearch(page, PAGE, {
         after: {
           "/test/main/probe-current/": probePage("Current"),
           "/test/9.9.x/probe-hidden/": probePage("Hidden"),
@@ -406,11 +408,14 @@ test.describe("search results", () => {
       await page.goto(PAGE);
       await typeQuery(page, PROBE);
 
-      const versions = await indexedVersions(page);
-      expect(versions).toEqual(expect.arrayContaining(["main", "9.9.x"]));
+      const results = resultsList(page);
+      await expect(results.locator('a[href*="/test/main/probe-current"]').first()).toBeVisible({ timeout: 10_000 });
+      await expect(page.locator(VERSION_SWITCH)).toHaveText(/\(1\)/, { timeout: 10_000 });
+      expect([...fetched]).toEqual(expect.arrayContaining(["main", "9.9.x"]));
+      await showOtherVersions(page);
       await expect(
-        resultsList(page).locator('a[href*="/test/9.9.x/probe-hidden"]').first(),
-        "a page from a version outside the dropdown vanished from an unversioned page's results",
+        results.locator('a[href*="/test/9.9.x/probe-hidden"]').first(),
+        "a page from a version outside the dropdown is unreachable from a page above the version level",
       ).toBeVisible();
     });
 
@@ -469,23 +474,87 @@ test.describe("search results", () => {
 
       const results = resultsList(page);
       const button = page.locator(VERSION_SWITCH);
-      const chip = page.locator(`${DIALOG} .hextra-search-scope [data-scope="version"]`);
+      const picker = page.locator(`${DIALOG} .hextra-search-scope select[data-scope="version"]`);
       await expect(button, "the button does not count the other versions' pages").toHaveText("See results in other versions (2)", { timeout: 10_000 });
       await expect(results.locator('a[href*="/test/main/probe-current"]').first()).toBeVisible();
       await expect(results.locator('a[href*="/test/9.8.x/"]'), "other versions were listed before the reader asked").toHaveCount(0);
-      await expect(chip).toHaveText("main (dev)");
+      await expect(picker).toHaveValue("main");
       // The button is not a result: the arrow keys never select it.
       await expect(page.locator(`${DIALOG} .hextra-search-version-switch`)).not.toHaveAttribute("role", "option");
 
       await button.click();
       await expect(results.locator('a[href*="/test/9.8.x/"]').first()).toBeVisible();
       await expect(button).toHaveText("Show only main (dev)");
-      await expect(chip).toHaveText("All versions");
+      await expect(picker, "the picker does not say all versions are listed").toHaveValue("*");
       await expect(page.locator(`${DIALOG} .hextra-search-input`), "focus did not return to the search box").toBeFocused();
 
       await button.click();
       await expect(results.locator('a[href*="/test/9.8.x/"]')).toHaveCount(0);
-      await expect(chip).toHaveText("main (dev)");
+      await expect(picker).toHaveValue("main");
+    });
+
+    test("the picker searches the version the reader picks", async ({ page }) => {
+      // Nadine's ask: any version from the dialog, not only this one or all.
+      await patchSearch(page, MAIN_PAGE, {
+        after: {
+          "/test/main/probe-current/": probePage("Current"),
+          "/test/9.8.x/probe-a/": probePage("Eight A"),
+          "/test/9.7.x/probe-b/": { ...probePage("Seven B"), crumb: "Docs > Guides > Seven B" },
+        },
+        visible: ["9.8.x", "9.7.x"],
+      });
+      await page.goto(MAIN_PAGE);
+      await typeQuery(page, PROBE);
+
+      const results = resultsList(page);
+      const picker = page.locator(`${DIALOG} .hextra-search-scope select[data-scope="version"]`);
+      await expect(results.locator('a[href*="/test/main/probe-current"]').first()).toBeVisible({ timeout: 10_000 });
+      await expect(picker).toHaveAccessibleName("Version to search");
+      // Every dropdown version, then All versions.
+      const values = await picker.locator("option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+      expect(values).toEqual(expect.arrayContaining(["main", "9.8.x", "9.7.x", "*"]));
+      expect(values.at(-1)).toBe("*");
+
+      await picker.selectOption("9.7.x");
+      await expect(results.locator('a[href*="/test/9.7.x/probe-b"]').first()).toBeVisible({ timeout: 10_000 });
+      await expect(results.locator('a[href*="/test/main/"]'), "the page's own version stayed in the results").toHaveCount(0);
+      await expect(results.locator('a[href*="/test/9.8.x/"]')).toHaveCount(0);
+      // The picker names the version, so its results need no version prefix.
+      await expect(
+        results.locator("li", { has: page.locator('a[href*="/9.7.x/probe-b"]') }).first().locator(".hextra-search-crumb"),
+      ).not.toHaveText(/9\.7\.x/);
+      // The button now goes to All versions and back to 9.7.x.
+      await showOtherVersions(page);
+      await expect(page.locator(VERSION_SWITCH)).toHaveText(/^Show only 9\.7\.x/);
+      await expect(results.locator('a[href*="/test/main/probe-current"]').first()).toBeVisible();
+      await page.locator(VERSION_SWITCH).click();
+      await expect(picker).toHaveValue("9.7.x");
+    });
+
+    test("picking a version that is still loading says so, then lists it", async ({ page }) => {
+      await patchSearch(page, MAIN_PAGE, {
+        after: {
+          "/test/main/probe-current/": probePage("Current"),
+          "/test/9.8.x/probe-other/": probePage("Other"),
+        },
+        visible: ["9.8.x"],
+      });
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await page.route("**/__probe/en.search-data.9.8.x.json", async (route) => {
+        await held;
+        await route.fallback();
+      });
+      await page.goto(MAIN_PAGE);
+      await typeQuery(page, PROBE);
+      const results = resultsList(page);
+      await expect(results.locator('a[href*="/test/main/probe-current"]').first()).toBeVisible({ timeout: 10_000 });
+
+      await page.locator(`${DIALOG} .hextra-search-scope select[data-scope="version"]`).selectOption("9.8.x");
+      await expect(page.locator(`${DIALOG} .hextra-search-loading`), "no loading line while the picked version loads").toBeVisible();
+      release();
+      await expect(results.locator('a[href*="/test/9.8.x/probe-other"]').first()).toBeVisible({ timeout: 10_000 });
+      await expect(page.locator(`${DIALOG} .hextra-search-loading`)).toBeHidden();
     });
 
     test("the button shows when only other versions match", async ({ page }) => {
@@ -525,15 +594,28 @@ test.describe("search results", () => {
       await expect(crumb("/9.8.x/probe-bare/"), "a breadcrumb with no version level lost its version prefix").toHaveText(/^9\.8\.x/);
     });
 
-    test("an unversioned page has no other-versions button", async ({ page }) => {
+    test("a page above the version level searches latest", async ({ page }) => {
+      // A section landing such as /docs/kubernetes/ has no version in its URL.
+      // It listed every version mixed together, so a search there showed
+      // whichever version's copy ranked first instead of latest.
       await patchSearch(page, PAGE, {
-        after: { "/test/9.8.x/probe-other/": probePage("Other") },
-        visible: ["9.8.x"],
+        after: {
+          "/test/latest/probe-latest/": probePage("Latest"),
+          "/test/9.8.x/probe-other/": probePage("Other"),
+          "/blog/probe-unversioned/": probePage("Unversioned"),
+        },
+        visible: ["latest", "9.8.x"],
       });
       await page.goto(PAGE);
       await typeQuery(page, PROBE);
-      await expect(resultsList(page).locator('a[href*="/test/9.8.x/probe-other"]').first()).toBeVisible({ timeout: 10_000 });
-      await expect(page.locator(VERSION_SWITCH)).toHaveCount(0);
+
+      const results = resultsList(page);
+      await expect(results.locator('a[href*="/test/latest/probe-latest"]').first()).toBeVisible({ timeout: 10_000 });
+      await expect(results.locator('a[href*="/blog/probe-unversioned"]').first(), "unversioned pages left the results").toBeVisible();
+      await expect(results.locator('a[href*="/test/9.8.x/"]'), "another version was listed before the reader asked").toHaveCount(0);
+      await expect(page.locator(`${DIALOG} .hextra-search-scope select[data-scope="version"]`)).toHaveValue("latest");
+      await showOtherVersions(page);
+      await expect(results.locator('a[href*="/test/9.8.x/probe-other"]').first()).toBeVisible();
     });
   });
 });

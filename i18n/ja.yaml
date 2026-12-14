@@ -29,6 +29,7 @@ searchScope: 検索対象
 searchOtherVersions: 他のバージョンの結果を表示
 searchOnlyVersion: "%s のみ表示"
 searchAllVersions: すべてのバージョン
+searchVersionPicker: 検索するバージョン
 
 # Landing and guide shortcodes and the product sub-nav.
 latestRelease: 最新リリース

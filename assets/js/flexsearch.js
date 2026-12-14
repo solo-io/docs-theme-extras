@@ -10,10 +10,12 @@
 // What this file adds over upstream, all for multi-version sites:
 //   1. One search-data file per version tree (utils/search-data-by-version.html),
 //      downloading only the trees a reader can list from the current page.
-//   2. On a versioned page, results from the current version only. A button
-//      after the last result ("See results in other versions (N)") adds the
-//      other versions the dropdown shows, after the current ones, with the
-//      version prepended to their breadcrumbs.
+//   2. Results from one version at a time: the page's own, or `latest` on a
+//      page above the version level. A picker in the scope line under the
+//      input switches to any version the dropdown shows, or to "All versions"
+//      (the picked one first, then the others, each with its version at the
+//      start of its breadcrumb). A button after the last result ("See results
+//      in other versions (N)") does the same as picking "All versions".
 //   3. One section search per query, bucketed by page, with a high limit.
 //      Upstream runs one search per page narrowed by a tag, under FlexSearch's
 //      default limit of 100 applied across the WHOLE index, which returned no
@@ -62,6 +64,7 @@
 // {{ $otherVersions := (T "searchOtherVersions") | default "See results in other versions" }}
 // {{ $onlyVersion := (T "searchOnlyVersion") | default "Show only %s" }}
 // {{ $allVersions := (T "searchAllVersions") | default "All versions" }}
+// {{ $versionPicker := (T "searchVersionPicker") | default "Version to search" }}
 
 (function () {
   // Version key ("_" for unversioned) -> URL of that tree's search data.
@@ -78,11 +81,18 @@
   let pageIndex;
   let sectionIndex;
   let pageId = 0;
-  // Whether the reader asked for other versions' results (the button at the
-  // end of the list), and how many other-version pages the last search found.
-  let showOtherVersions = false;
+  // The version the reader is searching, picked in the scope line: a version's
+  // URL segment, or ALL_VERSIONS. Starts as the page's own version. Also how
+  // many pages of other versions the last search found, for the button.
+  const ALL_VERSIONS = '*';
+  let selectedVersion = '';
+  let lastSingleVersion = '';
   let lastOtherCount = 0;
   let lastOtherCapped = false;
+  // Version trees indexed so far ("_" for unversioned), and the ones still
+  // waiting to load in the background, in load order.
+  const loadedTrees = new Set();
+  let laterQueue = [];
 
   /**
    * Extracts the version segment from a path: the first segment that is
@@ -99,6 +109,31 @@
   }
 
   const currentVersion = getVersionFromURL(window.location.pathname);
+
+  // Dropdown order, so the versions a reader most likely wants come first, in
+  // the version picker and when trees load on a slow link.
+  const dropdownOrder = [...visibleVersions];
+  function dropdownRank(key) {
+    const i = dropdownOrder.indexOf(key);
+    return i === -1 ? dropdownOrder.length : i;
+  }
+
+  // The version search starts in. On a versioned page, the page's own. On a
+  // page above the version level (a section landing such as /docs/kubernetes/,
+  // the blog, the home page), `latest` when the site has that tree, else the
+  // dropdown's first version, along with the site's unversioned pages. Those
+  // pages used to list every version mixed together, so a search from a
+  // section landing showed whichever version's copy ranked first, not latest.
+  // Empty on a site with no versions, which searches everything.
+  const treeVersions = Object.keys(searchDataURLs).filter((key) => key !== '_');
+  const defaultVersion = currentVersion
+    || (treeVersions.includes('latest') ? 'latest'
+      : treeVersions.filter((key) => isListable(key, 'latest')).sort((a, b) => dropdownRank(a) - dropdownRank(b))[0] || '');
+  // Whether a result of version `v` belongs with the version `primary`. Above
+  // the version level, unversioned pages go with it.
+  const inVersion = (v, primary) => v === primary || (!currentVersion && !v);
+  selectedVersion = defaultVersion;
+  lastSingleVersion = defaultVersion;
 
   /**
    * Whether search() can ever list a page of version `v` to a reader on a page
@@ -129,6 +164,8 @@
       pageIndex = undefined;
       sectionIndex = undefined;
       pageId = 0;
+      loadedTrees.clear();
+      laterQueue = [];
       throw err;
     });
     indexPromise = wrapped;
@@ -178,24 +215,24 @@
     const keyOf = (v) => v || '_';
     const listable = Object.keys(searchDataURLs)
       .filter((key) => isListable(key === '_' ? '' : key, currentVersion));
-    const first = currentVersion
-      ? listable.filter((key) => key === keyOf(currentVersion))
+    // Above the version level, the default version and the unversioned pages.
+    const first = defaultVersion
+      ? listable.filter((key) => key === keyOf(defaultVersion) || (!currentVersion && key === '_'))
       : listable;
-    // In dropdown order, so the versions a reader most likely wants arrive
-    // first on a slow link.
-    const dropdownOrder = [...visibleVersions];
-    const rank = (key) => {
-      const i = dropdownOrder.indexOf(key);
-      return i === -1 ? dropdownOrder.length : i;
-    };
-    const later = listable.filter((key) => !first.includes(key)).sort((a, b) => rank(a) - rank(b));
+    // A version the reader already picked loads with the default one.
+    if (selectedVersion && selectedVersion !== ALL_VERSIONS && selectedVersion !== defaultVersion
+        && listable.includes(selectedVersion)) first.push(selectedVersion);
+    const later = listable.filter((key) => !first.includes(key)).sort((a, b) => dropdownRank(a) - dropdownRank(b));
 
-    for (const data of await Promise.all(first.map(fetchTree))) {
-      await addTree(data);
+    const firstData = await Promise.all(first.map(fetchTree));
+    for (let i = 0; i < first.length; i++) {
+      await addTree(firstData[i]);
+      loadedTrees.add(first[i]);
     }
 
     if (later.length) {
-      loadLaterTrees(later).catch((err) => console.error('Search index for other versions failed to load:', err));
+      laterQueue = later;
+      loadLaterTrees().catch((err) => console.error('Search index for other versions failed to load:', err));
     }
   }
 
@@ -206,13 +243,23 @@
     return resp.json();
   }
 
-  // Loaded one at a time, in the order given, re-running an open search after
-  // each so other versions fill in without another keystroke.
-  async function loadLaterTrees(keys) {
-    for (const key of keys) {
+  // Loaded one at a time, from the front of laterQueue, re-running an open
+  // search after each so other versions fill in without another keystroke.
+  // Picking a version moves its tree to the front (prioritizeTree).
+  async function loadLaterTrees() {
+    while (laterQueue.length) {
+      const key = laterQueue[0];
       await addTree(await fetchTree(key));
+      loadedTrees.add(key);
+      laterQueue = laterQueue.filter((k) => k !== key);
+      updateLoadingLine();
       refreshOpenResults();
     }
+  }
+  function prioritizeTree(key) {
+    const i = laterQueue.indexOf(key);
+    // Index 0 is the tree loading now; the picked one goes right after it.
+    if (i > 1) laterQueue = [laterQueue[0], key, ...laterQueue.slice(1, i), ...laterQueue.slice(i + 1)];
   }
 
   // The dialog runs its search on the input's `input` event, so firing one
@@ -294,19 +341,24 @@
     const maxPageResults = parseInt('{{- site.Params.search.flexsearch.maxPageResults | default 50 -}}', 10);
     const maxSectionResults = parseInt('{{- site.Params.search.flexsearch.maxSectionResults | default 10 -}}', 10);
 
-    // Rank current-version pages ahead of other versions BEFORE the cap. When
-    // several version trees hold the same pages, the top `maxPageResults` hits
-    // are otherwise whichever copies FlexSearch met first, and the current
-    // version's pages never make the cut.
+    // The version listed first: the one picked in the scope line, or with
+    // "All versions" picked, the default one. Empty on a site with no versions.
+    const allVersions = selectedVersion === ALL_VERSIONS;
+    const primary = allVersions ? defaultVersion : selectedVersion;
+
+    // Rank the primary version's pages ahead of other versions BEFORE the cap.
+    // When several version trees hold the same pages, the top `maxPageResults`
+    // hits are otherwise whichever copies FlexSearch met first, and the
+    // primary version's pages never make the cut.
     // Other versions get their own cap, so the "other versions" button can say
-    // how many there are even when the current version fills the list.
+    // how many there are even when the primary version fills the list.
     const candidates = pageIndex.search(query, { limit: maxPageResults * 20, enrich: true, suggest: true })[0]?.result || [];
-    const otherCandidates = currentVersion
-      ? candidates.filter((r) => r.doc.version !== currentVersion && isListable(r.doc.version, currentVersion))
+    const otherCandidates = primary
+      ? candidates.filter((r) => !inVersion(r.doc.version, primary) && isListable(r.doc.version, currentVersion))
       : [];
     lastOtherCapped = otherCandidates.length > maxPageResults;
-    const pageResults = currentVersion
-      ? candidates.filter((r) => r.doc.version === currentVersion).slice(0, maxPageResults)
+    const pageResults = primary
+      ? candidates.filter((r) => inVersion(r.doc.version, primary)).slice(0, maxPageResults)
           .concat(otherCandidates.slice(0, maxPageResults))
       : candidates.slice(0, maxPageResults);
 
@@ -336,7 +388,7 @@
       const sectionResults = sectionsByPage.get(`page_${result.id}`) || [];
       const occurred = {};
       const version = result.doc.version || '';
-      const isOther = Boolean(currentVersion) && version !== currentVersion;
+      const isOther = Boolean(primary) && !inVersion(version, primary);
       // Only the last MAX_CRUMBS levels, with no marker for the cut ones (an
       // ellipsis took up room and told the reader nothing). Multi-section,
       // multi-version sites have 5-6 levels ("Docs > Agentgateway on
@@ -380,9 +432,10 @@
     }
 
     // On a versioned page, other versions stay out of the list until the
-    // reader asks for them with the button at the end of the results.
+    // reader picks "All versions" (in the scope line, or with the button at
+    // the end of the results).
     lastOtherCount = groups.filter((g) => g._other).length;
-    const shown = showOtherVersions ? groups : groups.filter((g) => !g._other);
+    const shown = allVersions ? groups : groups.filter((g) => !g._other);
 
     let optionId = 0;
     return shown
@@ -428,13 +481,39 @@
   }
 
   // Scope line under the input: which version (and, when a site script sets
-  // one, which section) the results come from. Results from the current
-  // version are listed first, so a reader on an older version should not have
-  // to guess which version a result belongs to. Hidden when there is nothing
-  // to say (an unversioned page with no section set).
+  // one, which section) the results come from, so a reader never has to guess
+  // which version a result belongs to. On a versioned page the version is a
+  // picker: any version the dropdown shows, or "All versions" (the picked
+  // version first, then the others, each naming its version in the
+  // breadcrumb). It starts at the page's own version, and the choice lasts
+  // until the page changes. Hidden when there is nothing to say (an
+  // unversioned page with no section set).
   const versionLabels = JSON.parse('{{ $versionLabels | jsonify }}');
   const scopeText = '{{ $searchScope | safeHTML }}';
-  const scope = { section: '', version: currentVersion ? (versionLabels[currentVersion] || currentVersion) : '' };
+  const versionPickerText = '{{ $versionPicker | safeHTML }}';
+  const otherVersionsText = '{{ $otherVersions | safeHTML }}';
+  const onlyVersionText = '{{ $onlyVersion | safeHTML }}';
+  const allVersionsText = '{{ $allVersions | safeHTML }}';
+  const labelOf = (v) => versionLabels[v] || v;
+  const scope = { section: '' };
+  // The versions the picker offers: every listable tree, in dropdown order,
+  // with the page's own version even when the dropdown hides it.
+  const pickerVersions = defaultVersion
+    ? [...new Set([defaultVersion, ...Object.keys(searchDataURLs)])]
+        .filter((key) => key !== '_' && isListable(key, defaultVersion))
+        .sort((a, b) => dropdownRank(a) - dropdownRank(b))
+    : [];
+
+  function pickVersion(version) {
+    selectedVersion = version;
+    if (version !== ALL_VERSIONS) lastSingleVersion = version;
+    if (version !== ALL_VERSIONS && !loadedTrees.has(version)) prioritizeTree(version);
+    renderScope();
+    updateLoadingLine();
+    refreshOpenResults();
+    renderVersionSwitch();
+  }
+
   function renderScope() {
     const dialog = document.getElementById('hextra-search-dialog');
     if (!dialog) return;
@@ -446,43 +525,61 @@
       lead.className = 'hextra-search-scope-lead';
       lead.textContent = scopeText;
       line.appendChild(lead);
-      for (const key of ['section', 'version']) {
+      const section = document.createElement('span');
+      section.className = 'hextra-search-scope-chip';
+      section.dataset.scope = 'section';
+      line.appendChild(section);
+      if (pickerVersions.length > 1) {
+        // A native select: it brings its own keyboard and screen reader
+        // support, and Hextra's dialog ignores keys from anything but the
+        // input and the result rows, so the two do not fight over arrows.
+        const select = document.createElement('select');
+        select.className = 'hextra-search-scope-chip hextra-search-scope-select';
+        select.dataset.scope = 'version';
+        select.setAttribute('aria-label', versionPickerText);
+        for (const v of [...pickerVersions, ALL_VERSIONS]) {
+          const option = document.createElement('option');
+          option.value = v;
+          option.textContent = v === ALL_VERSIONS ? allVersionsText : labelOf(v);
+          select.appendChild(option);
+        }
+        select.addEventListener('change', () => pickVersion(select.value));
+        line.appendChild(select);
+      } else {
         const chip = document.createElement('span');
         chip.className = 'hextra-search-scope-chip';
-        chip.dataset.scope = key;
+        chip.dataset.scope = 'version';
+        chip.textContent = defaultVersion ? labelOf(defaultVersion) : '';
+        chip.hidden = !defaultVersion;
         line.appendChild(chip);
       }
       const wrapper = dialog.querySelector('.hextra-search-input-wrapper');
       if (wrapper) wrapper.after(line);
       else dialog.querySelector('.hextra-search')?.prepend(line);
     }
-    for (const key of ['section', 'version']) {
-      const chip = line.querySelector(`[data-scope="${key}"]`);
-      chip.textContent = key === 'version' && scope.version && showOtherVersions ? allVersionsText : scope[key];
-      chip.hidden = !scope[key];
-    }
-    line.hidden = !scope.section && !scope.version;
+    const section = line.querySelector('[data-scope="section"]');
+    section.textContent = scope.section;
+    section.hidden = !scope.section;
+    const select = line.querySelector('select[data-scope="version"]');
+    if (select && select.value !== selectedVersion) select.value = selectedVersion;
+    line.hidden = !scope.section && !defaultVersion;
   }
 
   // "See results in other versions (N)": a button after the last result on a
-  // versioned page, shown only when other versions have matches. Readers expect
-  // search to stay in the version they are reading, as the scope line says, so
-  // other versions are opt-in. Pressed, it lists them after the current
-  // version (each names its version first in the breadcrumb) and turns into
-  // "Show only <version>". The choice lasts until the page changes.
+  // versioned page, shown only when other versions have matches, so a reader
+  // who never looks at the picker still learns they exist. Pressed, it picks
+  // "All versions" and turns into "Show only <version>", which goes back to
+  // the version picked before.
   // Hextra rebuilds the list on every search, so an observer puts the button
   // back after each render. It is not a role="option" row, so the arrow keys
   // and Enter skip it.
-  const otherVersionsText = '{{ $otherVersions | safeHTML }}';
-  const onlyVersionText = '{{ $onlyVersion | safeHTML }}';
-  const allVersionsText = '{{ $allVersions | safeHTML }}';
   function renderVersionSwitch() {
     const dialog = document.getElementById('hextra-search-dialog');
     const list = dialog && dialog.querySelector('.hextra-search-results');
     if (!list) return;
     const input = dialog.querySelector('.hextra-search-input');
     let row = list.querySelector('.hextra-search-version-switch');
-    if (!currentVersion || !input || !input.value.trim() || !lastOtherCount) {
+    if (!defaultVersion || !input || !input.value.trim() || !lastOtherCount) {
       if (row) row.remove();
       return;
     }
@@ -493,9 +590,7 @@
       const button = document.createElement('button');
       button.type = 'button';
       button.addEventListener('click', () => {
-        showOtherVersions = !showOtherVersions;
-        renderScope();
-        refreshOpenResults();
+        pickVersion(selectedVersion === ALL_VERSIONS ? lastSingleVersion : ALL_VERSIONS);
         // The button is at the end of the list: show the new results from the
         // top, and give focus back to the box so typing and Enter still work.
         const scroller = list.closest('[data-search-viewport]') || list.parentElement;
@@ -506,16 +601,26 @@
       row.appendChild(button);
       list.appendChild(row);
     }
-    const label = showOtherVersions
-      ? onlyVersionText.replace('%s', scope.version)
+    const all = selectedVersion === ALL_VERSIONS;
+    const label = all
+      ? onlyVersionText.replace('%s', labelOf(lastSingleVersion))
       : `${otherVersionsText} (${lastOtherCount}${lastOtherCapped ? '+' : ''})`;
     const button = row.firstChild;
     if (button.textContent !== label) button.textContent = label;
-    button.setAttribute('aria-pressed', showOtherVersions ? 'true' : 'false');
+    button.setAttribute('aria-pressed', all ? 'true' : 'false');
+  }
+
+  // The "Loading search…" line also shows while the tree of a picked version
+  // is still on its way, since its results would otherwise read as none.
+  function updateLoadingLine() {
+    const waiting = !indexBuilt
+      || (selectedVersion && selectedVersion !== ALL_VERSIONS && !loadedTrees.has(selectedVersion)
+          && laterQueue.includes(selectedVersion));
+    loadingLine(Boolean(waiting));
   }
   function watchResults() {
     const list = document.querySelector('#hextra-search-dialog .hextra-search-results');
-    if (!list || !currentVersion) return;
+    if (!list || !defaultVersion) return;
     new MutationObserver(renderVersionSwitch).observe(list, { childList: true });
   }
 
@@ -539,7 +644,7 @@
     try {
       await preloadIndex();
     } finally {
-      loadingLine(false);
+      updateLoadingLine();
     }
     // Also after the dialog renders these results: with no current-version
     // matches it shows its empty state, and clearing an already-empty list
