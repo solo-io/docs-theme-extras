@@ -2347,6 +2347,15 @@ i.section-dropdown-icon {
   white-space: nowrap;
   margin-bottom: 0.125rem;
 }
+/* `scrollbar-gutter: auto`: Hextra's .hextra-scrollbar rule gives everything
+   in the results list `scrollbar-gutter: stable`, so each level, which needs
+   `overflow: hidden` for its ellipsis, reserved an 11px gutter for a
+   scrollbar it never shows. The space sat before every separator and not
+   after it, so the gaps around ">" read as uneven. */
+.hextra-search-crumb,
+.hextra-search-crumb > span {
+  scrollbar-gutter: auto;
+}
 .hextra-search-crumb > span {
   min-width: 0;
   overflow: hidden;
@@ -3715,13 +3724,21 @@ a[class*="word-break:break-word"] {
 
 /* A hero or banner carries the page's visible h1 (data-page-title, the
    default; replace-title="false" turns it off), so the theme's own title
-   row and page description are hidden on a page that has one. The :not()
-   keeps the rule off the banner itself, whose own markup is div > div > h1. */
-.content:has(.landing-hero[data-page-title]) > div:not(.landing-hero):has(> div > h1),
+   and page description are hidden on a page that has one. Only the title
+   block of the title row is hidden, not the row: the row also holds the
+   Copy as Markdown button and the page menu, which stay, right-aligned
+   above the hero or banner. The :not() keeps the rule off the banner
+   itself, whose own markup is div > div > h1. */
+.content:has(.landing-hero[data-page-title]) > div:not(.landing-hero):has(> div > h1) > div:has(> h1),
 .content:has(.landing-hero[data-page-title]) > .page-description,
-.content:has(.tutorial-banner[data-page-title]) > div:not(.tutorial-banner):has(> div > h1),
+.content:has(.tutorial-banner[data-page-title]) > div:not(.tutorial-banner):has(> div > h1) > div:has(> h1),
 .content:has(.tutorial-banner[data-page-title]) > .page-description {
     display: none;
+}
+.content:has(.landing-hero[data-page-title]) > div:not(.landing-hero):has(> div > h1),
+.content:has(.tutorial-banner[data-page-title]) > div:not(.tutorial-banner):has(> div > h1) {
+    align-items: flex-end;
+    justify-content: flex-end;
 }
 
 /* ── landing-hero ─────────────────────────────────────────────────────────── */

@@ -225,6 +225,68 @@ test.describe("search results", () => {
     });
   });
 
+  test.describe("breadcrumbs", () => {
+    type Group = { route: string; breadcrumbs: string[] };
+    async function groupsFor(page: Page, query: string): Promise<Group[]> {
+      return page.evaluate(async (q) => {
+        const api = (window as unknown as { hextraSearch: { search: (q: string) => Promise<Group[]> } }).hextraSearch;
+        return api.search(q);
+      }, query);
+    }
+
+    test("a parent section with no body text still shows", async ({ page }) => {
+      // /test/flatmixed/sub/ is front matter only, so it is not in the search
+      // index. Breadcrumbs used to come from index lookups and skipped it; on
+      // the docs hub "Global rate limiting" read only "Kubernetes".
+      const SUB_PAGE = "/test/flatmixed/sub/sub-page/";
+      test.skip(!built(SUB_PAGE), `${SUB_PAGE} is not in this build`);
+      await page.goto(SUB_PAGE);
+      const hit = (await groupsFor(page, "Flat mixed sub page")).find((g) => g.route.startsWith(SUB_PAGE));
+      expect(hit, "the sub page is not in the results").toBeTruthy();
+      expect(hit!.breadcrumbs).toEqual(["Flat Mixed", "Flat mixed subsection"]);
+    });
+
+    test("the space around each separator is even", async ({ page }) => {
+      // Each level is `overflow: hidden` for its ellipsis, and Hextra's
+      // scrollbar rule gave it `scrollbar-gutter: stable`, which reserved 11px
+      // after the text: the gap before ">" was 13px and after it 2px.
+      const SUB_PAGE = "/test/flatmixed/sub/sub-page/";
+      test.skip(!built(SUB_PAGE), `${SUB_PAGE} is not in this build`);
+      await page.goto(SUB_PAGE);
+      await typeQuery(page, "Flat mixed sub page");
+      const crumb = resultsList(page).locator(".hextra-search-crumb").filter({ has: page.locator("svg") }).first();
+      await expect(crumb).toBeVisible({ timeout: 10_000 });
+      const gaps = await crumb.evaluate((c) => {
+        const kids = [...c.children];
+        const textRight = (el: Element) => {
+          const r = document.createRange();
+          r.selectNodeContents(el);
+          return r.getBoundingClientRect().right;
+        };
+        const out: { before: number; after: number }[] = [];
+        kids.forEach((k, i) => {
+          if (k.tagName.toLowerCase() !== "svg" || i === 0 || i === kids.length - 1) return;
+          const sep = k.getBoundingClientRect();
+          const next = kids[i + 1].getBoundingClientRect();
+          out.push({ before: sep.left - textRight(kids[i - 1]), after: next.left - sep.right });
+        });
+        return out;
+      });
+      expect(gaps.length).toBeGreaterThan(0);
+      for (const g of gaps) expect(Math.abs(g.before - g.after), `gap before ">" ${g.before}px, after ${g.after}px`).toBeLessThan(1.5);
+    });
+
+    test("the version root is left out", async ({ page }) => {
+      // The scope line's picker names the version, and hub version roots
+      // have long titles ("Solo Enterprise for agentgateway latest (Kubernetes)").
+      test.skip(!built(MAIN_PAGE), `${MAIN_PAGE} is not in this build`);
+      await page.goto(MAIN_PAGE);
+      const hit = (await groupsFor(page, "Everything")).find((g) => g.route.startsWith(MAIN_PAGE));
+      expect(hit, "the everything page is not in the results").toBeTruthy();
+      expect(hit!.breadcrumbs.join(" > ")).not.toContain("main (dev)");
+    });
+  });
+
   test.describe("large index", () => {
     test.skip(!built(MAIN_PAGE), `${MAIN_PAGE} is not in this build`);
 

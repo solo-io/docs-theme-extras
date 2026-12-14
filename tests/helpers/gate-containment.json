@@ -923,6 +923,11 @@
     "MARKER_REMAP_COLLIDE_PLAIN": "div > article > main > div.content > p",
     "MARKER_REMAP_INTRO": "div > article > main > div.content > p"
   },
+  "v2/banner-title": {
+    "MARKER_BANNER_BODY": "div > article > main > div.content > h2",
+    "MARKER_BANNER_THEME_TITLE": "html > head > title",
+    "MARKER_BANNER_TITLE": "div > article > main > div.content > div.tutorial-banner > div.tutorial-banner-body > h1"
+  },
   "v2/block-direct": {
     "COND_DIRECT_EMPHASIS": "div > article > main > div.content > h2 > strong",
     "COND_DIRECT_HEADING": "div > article > main > div.content > h2",
