@@ -98,6 +98,13 @@ jobs:
     # Adding a Playwright project? Put it in one part's pw_args, and add it to
     # EXPECTED_PROJECTS in the "Every Playwright project is in a part" step,
     # which fails the run until both are done.
+    #
+    # deps_browsers is the set of engines whose OS packages (apt) the part
+    # installs. Only `checks` runs firefox and webkit (the cross-browser-*
+    # projects); the `browser` project is chromium only. Their apt packages are
+    # most of the ~190 MB download, which took 9 minutes on two of six runners
+    # on PR #123 (a slow mirror at ~360 kB/s), so the browser parts skip them.
+    # A part that starts using another engine must add it here.
     strategy:
       fail-fast: false
       matrix:
@@ -106,10 +113,13 @@ jobs:
         include:
           - part: checks
             pw_args: '--project=static --project=content --project=browser-crawl --project=cross-browser-*'
+            deps_browsers: 'chromium firefox webkit'
           - part: browser-1
             pw_args: '--project=browser --shard=1/2'
+            deps_browsers: 'chromium'
           - part: browser-2
             pw_args: '--project=browser --shard=2/2'
+            deps_browsers: 'chromium'
 
     env:
       # All three engines run on PRs, not just on main. cross-browser.spec.ts is
@@ -119,6 +129,12 @@ jobs:
       # main the only place an engine-specific regression can surface, i.e. after
       # merge. If PR wall-clock needs trimming later, take it from the install
       # step, not from dropping engines.
+      #
+      # PW_BROWSERS is the set of browser BINARIES every part downloads into the
+      # shared ~/.cache/ms-playwright cache, so it stays all three in every part:
+      # a part that cached only chromium would hand the `checks` part a cache
+      # with no firefox or webkit. The OS packages per part are deps_browsers in
+      # the matrix.
       PW_BROWSERS: 'chromium firefox webkit'
       # ubuntu-latest is a 4-core runner for public repos. The brand matrix above
       # already halves wall-clock by giving each brand its own runner; also
@@ -217,23 +233,45 @@ jobs:
             /etc/apt/sources.list.d/*.sources \
             /etc/apt/apt-mirrors.txt 2>/dev/null || true
 
-      # timeout-minutes guards the `sudo apt-get` that --with-deps/install-deps
-      # runs: on a bad runner it can hang on a dpkg lock or a stalled mirror.
-      # Only the browser binaries are cached (~/.cache/ms-playwright above) —
-      # the OS-level apt packages are reinstalled from scratch on every fresh
-      # runner regardless of that cache's hit/miss, and a slow mirror can push
-      # the ~114MB webkit codec stack past 5 minutes on its own (observed on
-      # PR #30). 10 is generous — a genuine hang still fails well short of the
-      # 15-min job budget, and the step is re-runnable.
+      # Binaries only (no --with-deps): they come from Playwright's CDN, not
+      # apt, and all three always go into the cache. See PW_BROWSERS.
       - name: Install Playwright browsers
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         timeout-minutes: 10
-        run: npx playwright install --with-deps ${{ env.PW_BROWSERS }}
+        run: npx playwright install ${{ env.PW_BROWSERS }}
 
-      - name: Install Playwright OS deps (cache-hit path)
-        if: steps.playwright-cache.outputs.cache-hit == 'true'
+      # Only the browser binaries are cached (~/.cache/ms-playwright above);
+      # the OS-level apt packages are reinstalled on every fresh runner. A
+      # healthy mirror does this in about a minute. A slow one does not recover
+      # by waiting: on PR #123 two runners spent ~9 minutes at ~360 kB/s while
+      # the other four took a minute. So each attempt gets 4 minutes and then
+      # one retry, which opens new connections (archive.ubuntu.com is
+      # round-robin DNS, so it can land on another server) and keeps the .debs
+      # already in /var/cache/apt/archives.
+      #
+      # The whole command runs under `sudo timeout`, not `timeout sudo`: as
+      # root, Playwright calls apt-get itself, so the timeout kills apt-get
+      # directly. Through sudo the kill would reach only sudo, and an orphaned
+      # apt-get would keep the dpkg lock and block the retry. `dpkg --configure
+      # -a` finishes any package the kill left half-installed.
+      #
+      # timeout-minutes is the backstop for two full attempts plus cleanup.
+      - name: Install Playwright OS deps (${{ matrix.deps_browsers }})
         timeout-minutes: 10
-        run: npx playwright install-deps ${{ env.PW_BROWSERS }}
+        env:
+          DEPS_BROWSERS: ${{ matrix.deps_browsers }}
+        run: |
+          pw="$(pwd)/node_modules/.bin/playwright"
+          node="$(command -v node)"
+          for attempt in 1 2; do
+            if sudo timeout -k 30s 4m "$node" "$pw" install-deps $DEPS_BROWSERS; then
+              exit 0
+            fi
+            echo "::warning::OS deps attempt $attempt failed or passed 4 minutes (slow apt mirror?)"
+            sudo dpkg --configure -a || true
+          done
+          echo "::error::Could not install Playwright OS deps in two attempts"
+          exit 1
 
       # Override HUGO=hugo160 (the local convention) with HUGO=hugo (what
       # peaceiris/actions-hugo installs the binary as). Each matrix job runs a
