@@ -24,6 +24,14 @@ deliberately, one PR at a time. Never use floating refs in production hugo confi
 
 ---
 
+## [Unreleased]
+
+### Change — CI skips CHANGELOG-only PRs and splits each brand across three runners (`.github/workflows/test.yml`, `Makefile`, `tests/glossary-tooltip.cross-browser.spec.ts`)
+
+The Test workflow took about 10 minutes per PR, and a PR that only touched `CHANGELOG.md` paid the full cost. A new `changes` job diffs the PR against its base, and when `CHANGELOG.md` is the only changed file, the `brand` and `python-scripts` jobs skip and `test-all` still reports a pass, so the required check is satisfied (`paths-ignore` would leave `test-all` unreported and block the merge). Pushes to `main` and manual runs always run everything. Each brand now runs in three parts cut by Playwright project, because plain `--shard=1/2` shards by test count and put all 1,395 fast static checks on one shard and every browser test on the other: `checks` (static, content, browser-crawl, cross-browser), `browser-1` and `browser-2` (the `browser` project, `--shard=1/2` and `2/2`). The parts add up to the full 2,790 tests with none run twice, checked with `playwright test --list`. A new step, "Every Playwright project is in a part", fails the run when a Playwright project is missing from every part. The Makefile's new `PW_ARGS` variable passes extra arguments to `playwright test`, for example `make test-oss PW_ARGS=--project=static`. Checks now report as `brand (oss, checks)` and so on; only `test-all` is required, so the ruleset needs no change. Verified on the PR's own run (https://github.com/solo-io/docs-theme-extras/actions/runs/49843758293): all nine jobs passed, and the test step of each part took 2 to 4 minutes. The CHANGELOG-only skip is first exercised on the next such PR after merge.
+
+---
+
 ## [0.9.0] — 2026-12-14
 
 Minor: Hextra v0.12.3 → v0.13.0. Search moves from the inline navbar box to Hextra's ⌘K dialog, alerts move to Hextra's `hextra-alert` markup and can fold, and Mermaid renders only visible diagrams. Consumers need no content edits, but a site that overrides Hextra layouts has to update them, or search can stop working without an error. Check each override against Hextra v0.13: a custom `baseof.html` must render `components/search-dialog.html` (agentregistry's had no dialog, so the search button did nothing), a custom navbar calls `search.html` with `(dict "icon" …)` and styles `.hextra-search-trigger` instead of `.hextra-search-wrapper` (agentgateway, kgateway), and layouts that use `var(--navbar-height)` switch to `var(--hextra-navbar-height)` (agentgateway, the docs hub). 
