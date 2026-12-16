@@ -7,8 +7,8 @@ weight: 10
 
 Two params drive every version-aware and section-aware behavior in this module:
 the version dropdown and its mobile chips, the section selector, the left nav,
-the version banner, `noindex` on superseded versions, the search "other
-versions" filter, `{{</* version-cards */>}}`, `{{</* version */>}}` gating, and
+the version banner, `noindex` on superseded versions, the version picker
+in the search dialog, `{{</* version-cards */>}}`, `{{</* version */>}}` gating, and
 `link`/`link-hextra` version inference.
 
 **There is exactly one list of versions, and sections are a flat registry of

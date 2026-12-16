@@ -43,8 +43,10 @@ test.describe("built-in custom alert types (solo)", () => {
     expect(html, "Solo alert label missing").toContain("Solo Enterprise for Istio");
     // The solo logo SVG (from the theme's data/icons.yaml) rendered inline.
     expect(html, "solo logo SVG missing").toContain('viewBox="0 0 84 84"');
-    // Green tint applied (matches the production ambientmesh rendering).
-    expect(html, "green alert style missing").toContain("hx:bg-green-100");
+    // Hextra's alert markup. `solo` has no color rule in Hextra's alert.css,
+    // so it takes the base `.hextra-alert` color, which is green (matches the
+    // production ambientmesh rendering).
+    expect(html, "hextra-alert markup missing").toContain('data-alert="solo"');
   });
 
   test("[!SUCCESS] renders the Success label, check icon, and green style", () => {
@@ -54,12 +56,13 @@ test.describe("built-in custom alert types (solo)", () => {
     const i = html.indexOf('data-alert-type="SUCCESS"');
     expect(i, "SUCCESS alert missing").toBeGreaterThan(-1);
     const block = html.slice(i, i + 900);
-    expect(block, "Success label missing").toContain("Success</p>");
+    expect(block, "Success label missing").toContain('<span class="hextra-alert-title-text">Success</span></p>');
     // Hextra's check-circle heroicon (the theme ships no success-specific icon
     // of its own; it resolves from the transitively-mounted hextra icons.yaml).
     expect(block, "check-circle SVG missing").toContain("M9 12l2 2 4-4m6 2a9 9");
-    // Same compiled green palette as tip/solo (a novel palette would no-op).
-    expect(block, "green alert style missing").toContain("hx:bg-green-100");
+    // No color rule for `success` in Hextra's alert.css, so it takes the base
+    // `.hextra-alert` green, the same as tip and solo.
+    expect(block, "hextra-alert markup missing").toContain('class="hextra-alert"');
   });
 
   // Copy-as-markdown / .md-output round-trip. The copy-markdown pipeline
@@ -88,10 +91,29 @@ test.describe("built-in custom alert types (solo)", () => {
     // (tip) above.
     expect(md, "copy-md leaked [!SOLO]").not.toContain("[!SOLO]");
     expect(md, "copy-md leaked [!SUCCESS]").not.toContain("[!SUCCESS]");
+    // A foldable alert (`> [!WARNING]- Title`) exports like any other alert:
+    // the toggle button is dropped and the body stays.
+    // (HTMLToMarkdown escapes the underscores in the markers.)
+    expect(md, "copy-md lost the foldable alert body").toMatch(/> \[!WARNING\]\n> MARKER\\?_FOLD\\?_BODY/);
+    expect(md, "copy-md kept the fold toggle").not.toMatch(/MARKER\\?_FOLD\\?_TITLE/);
     // Canonical form: no blank `>` line directly after a marker.
     expect(
       /\[![A-Za-z]+\]\n>\s*\n/.test(md),
       "copy-md has a blank `>` line between the alert marker and its body",
     ).toBe(false);
+  });
+
+  test("foldable alert renders collapsed behind a toggle (Hextra v0.13)", () => {
+    test.skip(!filePath, "no everything page built");
+    const html = fs.readFileSync(filePath!, "utf8");
+    const i = html.indexOf('data-alert-fold="-"');
+    expect(i, "foldable alert missing").toBeGreaterThan(-1);
+    const block = html.slice(html.lastIndexOf("<div", i), i + 2000);
+    expect(block).toContain('data-alert="warning"');
+    expect(block).toMatch(/<button type="button" class="hextra-alert-toggle" aria-expanded="false">/);
+    expect(block).toContain("MARKER_FOLD_TITLE");
+    expect(block).toContain('<div class="hextra-alert-content-inner">');
+    // Still one line: no newline between the opening tag and the body.
+    expect(block.slice(0, block.indexOf("MARKER_FOLD_BODY"))).not.toContain("\n");
   });
 });

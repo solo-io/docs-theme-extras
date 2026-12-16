@@ -74,7 +74,7 @@
 {{- /* Reconstruct GitHub alerts as blockquotes so the emitted markdown keeps the
        `> [!TYPE]` syntax (kept in sync with copy-markdown.html). See that
        partial for the rationale. */ -}}
-{{- $html = $html | replaceRE `(?s)<div[^>]*data-alert-copyas="([^"]*)"[^>]*>\s*<p[^>]*hx:font-medium[^>]*>.*?</p>\s*<div[^>]*>\s*<div[^>]*>(.*?)<span data-alert-md-end></span>\s*</div>\s*</div>\s*</div>` "<blockquote><p>[!$1]</p>$2</blockquote>" -}}
+{{- $html = $html | replaceRE `(?s)<div[^>]*data-alert-copyas="([^"]*)"[^>]*>\s*(?:<p[^>]*hextra-alert-title[^>]*>.*?</p>|<button[^>]*hextra-alert-toggle[^>]*>.*?</button>)\s*<div[^>]*hextra-alert-content[^>]*>\s*(?:<div[^>]*hextra-alert-content-inner[^>]*>)?(.*?)<span data-alert-md-end></span>\s*(?:</div>\s*)?</div>\s*</div>` "<blockquote><p>[!$1]</p>$2</blockquote>" -}}
 
 {{- /* Explicit heading ids. Hextra puts the id on a <span> inside the heading,
        and transform.HTMLToMarkdown drops it, so a `## Title {#custom-id}`

@@ -71,7 +71,7 @@ Two faces, one repo:
            ├── docs-theme-extras.css   always loaded; component baseline
            ├── brand-oss.css           loaded when brand=oss
            ├── brand-enterprise.css    loaded when brand=enterprise
-           └── custom.css              per-repo slot (consumer overrides last)
+           └── (custom.css)            per-repo slot; the module ships none, the consumer adds its own
 ```
 
 ### CSS layer order

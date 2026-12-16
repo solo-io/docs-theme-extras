@@ -166,8 +166,8 @@ test.describe("reuse/version/conditional inside a GitHub-native callout", () => 
 
       // The lead sentinel must live inside the GitHub-native alert. Goldmark's
       // GFM-alert extension renders it through Hextra's blockquote-callout
-      // hook: a bordered `hx:rounded-lg` container that opens with a type
-      // label (Note/Tip/Important/Warning/Caution). enclosingRegion returns
+      // hook: a `hextra-alert` container (Hextra v0.13 markup) that opens with
+      // a type label (Note/Tip/Important/Warning/Caution). enclosingRegion returns
       // the innermost body <div>; the container + label sit just above it.
       const region = enclosingRegion(html, leadIdx, "div");
       expect(region, `${GH_CALLOUT_LEAD} not inside any <div>`).not.toBeNull();
@@ -177,12 +177,12 @@ test.describe("reuse/version/conditional inside a GitHub-native callout", () => 
       );
       expect(
         ancestorWindow,
-        `enclosing block isn't a GitHub-native alert (no bordered hx:rounded-lg container above the marker)`,
-      ).toMatch(/hx:rounded-lg/);
+        `enclosing block isn't a GitHub-native alert (no hextra-alert container above the marker)`,
+      ).toMatch(/class="hextra-alert"/);
       expect(
         ancestorWindow,
         `no GFM-alert type label (Note/Tip/Important/Warning/Caution) above the marker`,
-      ).toMatch(/>(?:Note|Tip|Important|Warning|Caution)<\/p>/);
+      ).toMatch(/>(?:Note|Tip|Important|Warning|Caution)<\/span><\/p>/);
 
       // No raw shortcode tag leaked anywhere inside the callout region —
       // a failed parse would leave a literal "{{<" / "{{%" behind.

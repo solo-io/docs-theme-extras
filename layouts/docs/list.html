@@ -9,8 +9,8 @@
 {{ define "main" }}{{ partial "docs/chrome-top.html" . }}
   {{ partial "docs-tabs.html" . }}
   {{ $docTabs := .Store.Get "docTabs" }}<div class='hx:mx-auto hx:flex {{ partial "docs/width-class.html" . }}'{{ if and $docTabs $docTabs.enabled }} style="padding-top: 0.75rem;"{{ end }}>
-    <article class="hx:w-full hx:break-words hx:flex hx:min-h-[calc(100vh-var(--navbar-height))] hx:min-w-0 hx:justify-center hx:pb-8 hx:pr-[calc(env(safe-area-inset-right)-1.5rem)]">
-      <main id="content" class="hx:w-full hx:min-w-0 {{ partial "docs/content-class.html" . }}">
+    <article class="hx:w-full hx:break-words hx:flex hx:min-h-[calc(100vh-var(--hextra-navbar-height))] hx:min-w-0 hx:justify-center hx:pb-8 hx:pr-[calc(env(safe-area-inset-right)-1.5rem)]">
+      <main id="content" class="hx:w-full hx:min-w-0 {{ partial "docs/content-class.html" . }}">{{ partial "custom/page-begin.html" . }}
         {{ partial "breadcrumb.html" (dict "page" . "enable" true) }}
         {{ partial "version-banner.html" . }}
         {{ partial "docs/retired-version-notice.html" . }}
@@ -43,11 +43,11 @@
           {{- $footnotes := "" -}}
           {{- with (findRE $fnRE $content 1) -}}{{- $footnotes = index . 0 -}}{{- end -}}
           {{- $body := cond (ne $footnotes "") (replaceRE $fnRE "" $content) $content -}}
-          {{ $body | safeHTML }}
+          {{ partial "custom/content-begin.html" . }}{{ $body | safeHTML }}
 
           {{- partial "auto-section-cards.html" . -}}
 
-          {{- with $footnotes }}{{ . | safeHTML }}{{ end -}}
+          {{- with $footnotes }}{{ . | safeHTML }}{{ end -}}{{ partial "custom/content-end.html" . }}
         </div>
         {{ partial "components/last-updated.html" . }}
         {{- if (site.Params.page.displayPagination | default true) -}}
@@ -57,7 +57,7 @@
           <div data-markdown-ignore>{{- partial "components/pager.html" . -}}</div>
         {{- end -}}
         {{ partial "components/page-feedback.html" . }}
-        {{ partial "components/comments.html" . }}
+        {{ partial "components/comments.html" . }}{{ partial "custom/page-end.html" . }}
       </main>
     </article>
     {{ partial "sidebar.html" (dict "context" .) }}

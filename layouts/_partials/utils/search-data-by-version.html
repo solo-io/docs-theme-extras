@@ -19,12 +19,18 @@
       `latest`, `next`, or starts with `N.N`. Routes with no such segment go
       under "_".
     - `title` and `data` are exactly what Hextra's search-data.json held.
-    - `crumb` is the breadcrumb the bundle used to build in the browser by
-      looking up each parent route in the whole index. Once the index is split,
-      a parent can live in another file (on the hub, /agentgateway/kubernetes/
-      is unversioned while its children are in `latest`), so it is built here,
-      against the whole index, with the same rules as the old browser code,
-      including its trailing " > " when the page's own route has no entry.
+    - `crumb` is the page's parent sections, then the page's own title,
+      joined with " > " (the bundle drops the last part, which the dialog shows
+      as the title). It comes from Hugo's `.Ancestors`, without the home page
+      and without a version root (the version picker and the other-version
+      prefix already name the version, and hub version roots have long titles
+      such as "Solo Enterprise for agentgateway latest (Kubernetes)").
+      Hextra built it by looking up each parent URL in the search index, so a
+      parent that is not in the index was skipped without a trace: section
+      `_index.md` pages with no body text, the usual case, since the layout
+      draws their cards. On the docs hub "Global rate limiting" read only
+      "Kubernetes", while a page under a section with text read "Kubernetes >
+      Architecture".
 
   Keep the page selection and the glossary entry in sync with Hextra's
   assets/json/search-data.json on module bumps.
@@ -46,9 +52,32 @@
          evaluates both arguments, and `.File` is nil on generated pages. */ -}}
   {{- $title := .LinkTitle -}}
   {{- if and (not $title) .File -}}{{- $title = .File.BaseFileName -}}{{- end -}}
-  {{- $all.SetInMap "routes" .RelPermalink (dict
-      "title" $title
-      "data" (partial "utils/fragments" (dict "context" . "type" $indexType))) -}}
+  {{- $data := partial "utils/fragments" (dict "context" . "type" $indexType) -}}
+  {{- /* A heading with a shortcode in it (`## Install {{< reuse … >}}`) comes
+         back from Hugo's heading list with the shortcode's internal
+         placeholder (`HAHAHUGOSHORTCODE…HBHB`) instead of its output, and the
+         placeholder would show as the result title. Strip it; the heading
+         keeps the rest of its text. */ -}}
+  {{- $clean := dict -}}
+  {{- $dirty := false -}}
+  {{- range $k, $v := $data -}}
+    {{- if strings.Contains $k "HAHAHUGOSHORTCODE" -}}{{- $dirty = true -}}{{- end -}}
+  {{- end -}}
+  {{- if $dirty -}}
+    {{- range $k, $v := $data -}}
+      {{- $clean = merge $clean (dict (replaceRE `\s*HAHAHUGOSHORTCODE\w*?HBHB` "" $k) $v) -}}
+    {{- end -}}
+    {{- $data = $clean -}}
+  {{- end -}}
+  {{- $crumb := $title -}}
+  {{- range .Ancestors -}}
+    {{- if .IsHome -}}{{- continue -}}{{- end -}}
+    {{- $segs := split (strings.TrimSuffix "/" .RelPermalink) "/" -}}
+    {{- $seg := index $segs (sub (len $segs) 1) -}}
+    {{- if or (findRE `^\d+\.\d+` $seg 1) (in (slice "main" "latest" "next") $seg) -}}{{- continue -}}{{- end -}}
+    {{- $crumb = printf "%s > %s" (.LinkTitle | default $seg) $crumb -}}
+  {{- end -}}
+  {{- $all.SetInMap "routes" .RelPermalink (dict "title" $title "data" $data "crumb" $crumb) -}}
 {{- end -}}
 
 {{- /* Glossary, as in Hextra's search-data.json. */ -}}
@@ -60,7 +89,7 @@
     {{- $glossaryEntries = $glossaryEntries | merge (dict .term $entry) -}}
   {{- end -}}
 {{- end -}}
-{{- $all.SetInMap "routes" (relLangURL "glossary") (dict "title" "Glossary" "data" $glossaryEntries) -}}
+{{- $all.SetInMap "routes" (relLangURL "glossary") (dict "title" "Glossary" "data" $glossaryEntries "crumb" "Glossary") -}}
 
 {{- $routes := $all.Get "routes" | default dict -}}
 {{- $out := newScratch -}}
@@ -77,20 +106,7 @@
     {{- end -}}
   {{- end -}}
 
-  {{- $crumb := "" -}}
-  {{- $url := "/" -}}
-  {{- $last := sub (len $parts) 1 -}}
-  {{- range $i, $part := $parts -}}
-    {{- $url = printf "%s%s/" $url $part -}}
-    {{- with index $routes $url -}}
-      {{- $title := .title -}}
-      {{- if eq $title "_index" -}}{{- $title = replace $part "-" " " -}}{{- end -}}
-      {{- $crumb = printf "%s%s" $crumb $title -}}
-      {{- if lt $i $last -}}{{- $crumb = printf "%s > " $crumb -}}{{- end -}}
-    {{- end -}}
-  {{- end -}}
-
-  {{- $out.SetInMap (cond (eq $version "") "_" $version) $route (merge $entry (dict "crumb" $crumb)) -}}
+  {{- $out.SetInMap (cond (eq $version "") "_" $version) $route $entry -}}
 {{- end -}}
 
 {{- return $out.Values -}}

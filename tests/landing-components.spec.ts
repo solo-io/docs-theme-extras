@@ -93,7 +93,7 @@ test.describe("landing and guide shortcodes", () => {
   test("panel: a Markdown h2 with its anchor", () => {
     const src = html();
     // Hextra puts a heading's id on an inner span, not on the h2.
-    expect(src).toMatch(/<div class="doc-panel">\s*<h2>Panel fixture<span[^>]*id="panel-fixture"/);
+    expect(src).toMatch(/<div class="doc-panel">\s*<h2[^>]*>Panel fixture<span[^>]*id="panel-fixture"/);
     expect(src).toContain("MARKER_PANEL body in <strong>Markdown</strong>");
   });
 
@@ -110,7 +110,7 @@ test.describe("landing and guide shortcodes", () => {
   test("release-changelog: one heading per stable release, notes inserted as HTML", () => {
     const src = html();
     // Hextra puts a heading's id on an inner span, not on the h2.
-    expect(src).toMatch(/<h2>v1\.2\.0<span[^>]*id="v120"/);
+    expect(src).toMatch(/<h2[^>]*>v1\.2\.0<span[^>]*id="v120"/);
     expect(src, "limit=1 stops after the first stable release").not.toContain('id="v110"');
     expect(src, "prereleases are off by default").not.toContain('id="v130-rc1"');
     const body = src.match(/<div class="release-notes-body">[\s\S]*?<\/div>/)![0];
