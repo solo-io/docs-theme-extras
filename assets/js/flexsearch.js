@@ -25,6 +25,8 @@
 //   5. Index built when the page goes idle (unless Data Saver is on or
 //      `params.search.flexsearch.preload = false`), in 40 ms slices.
 //   6. A 100 ms debounce and a "Loading search…" line while the index builds.
+//   7. Headings and page titles move a page up only when they hold every
+//      query word. Upstream counts headings that match any one word.
 
 // Render the search data as JSON, one file per version tree (see
 // utils/search-data-by-version.html). Unversioned routes go in
@@ -77,6 +79,15 @@
 
   const SEARCH_DEBOUNCE_MS = 100;
   const MAX_CRUMBS = 3;
+
+  // Splits text into index terms. Also splits the query in performSearch, so a
+  // heading is tested against the same words FlexSearch matched.
+  // https://github.com/TryGhost/Ghost/pull/21148
+  const regex = new RegExp(
+    `[\u{4E00}-\u{9FFF}\u{3040}-\u{309F}\u{30A0}-\u{30FF}\u{AC00}-\u{D7A3}\u{3400}-\u{4DBF}\u{20000}-\u{2A6DF}\u{2A700}-\u{2B73F}\u{2B740}-\u{2B81F}\u{2B820}-\u{2CEAF}\u{2CEB0}-\u{2EBEF}\u{30000}-\u{3134F}\u{31350}-\u{323AF}\u{2EBF0}-\u{2EE5F}\u{F900}-\u{FAFF}\u{2F800}-\u{2FA1F}]|[0-9A-Za-zа-яÀ-ſЀ-ӿ؀-ۿঀ-৿Ḁ-ỿ֐-׿]+`,
+    'mug'
+  );
+  const encode = (str) => { return ('' + str).toLowerCase().match(regex) ?? []; };
 
   let pageIndex;
   let sectionIndex;
@@ -174,13 +185,6 @@
 
   async function buildIndex() {
     const tokenize = '{{- site.Params.search.flexsearch.tokenize | default  "forward" -}}';
-
-    // https://github.com/TryGhost/Ghost/pull/21148
-    const regex = new RegExp(
-      `[\u{4E00}-\u{9FFF}\u{3040}-\u{309F}\u{30A0}-\u{30FF}\u{AC00}-\u{D7A3}\u{3400}-\u{4DBF}\u{20000}-\u{2A6DF}\u{2A700}-\u{2B73F}\u{2B740}-\u{2B81F}\u{2B820}-\u{2CEAF}\u{2CEB0}-\u{2EBEF}\u{30000}-\u{3134F}\u{31350}-\u{323AF}\u{2EBF0}-\u{2EE5F}\u{F900}-\u{FAFF}\u{2F800}-\u{2FA1F}]|[0-9A-Za-zа-яÀ-ſЀ-ӿ؀-ۿঀ-৿Ḁ-ỿ֐-׿]+`,
-      'mug'
-    );
-    const encode = (str) => { return ('' + str).toLowerCase().match(regex) ?? []; };
 
     pageIndex = new FlexSearch.Document({
       tokenize,
@@ -378,12 +382,26 @@
       sectionsByPage.get(key).push(hit);
     }
 
+    // A heading or page title counts toward the order below only when it holds
+    // EVERY query word, each as a word prefix (the index tokenizes "forward").
+    // The section search runs with `suggest`, so its hits include headings
+    // that match ONE word. Counting those let a page with four "Agent
+    // Substrate" headings outrank the Agent Builder page, FlexSearch's top
+    // hit, for "agent builder" on docs.solo.io/kagent.
+    const queryTerms = encode(query);
+    const holdsAll = (text) => {
+      const words = encode(text);
+      return queryTerms.length > 0 && queryTerms.every((t) => words.some((w) => w.startsWith(t)));
+    };
+
     const groups = [];
     const pageTitleMatches = {};
+    const pageTitleHolds = {};
 
     for (let i = 0; i < pageResults.length; i++) {
       const result = pageResults[i];
       pageTitleMatches[i] = 0;
+      pageTitleHolds[i] = holdsAll(result.doc.title);
 
       const sectionResults = sectionsByPage.get(`page_${result.id}`) || [];
       const occurred = {};
@@ -411,10 +429,16 @@
         matches: []
       };
 
+      const counted = {};
+      for (const { doc } of sectionResults) {
+        if (counted[doc.url]) continue;
+        counted[doc.url] = true;
+        if (holdsAll(doc.title)) pageTitleMatches[i]++;
+      }
+
       const nResults = Math.min(sectionResults.length, maxSectionResults);
       for (let j = 0; j < nResults; j++) {
         const { doc } = sectionResults[j];
-        if (doc.display !== undefined) pageTitleMatches[i]++;
         const { url, title } = doc;
         const content = doc.display || doc.content;
 
@@ -440,9 +464,13 @@
     let optionId = 0;
     return shown
       .sort((a, b) => {
-        // Current version first, then upstream's order: pages whose headings
-        // matched the query, then FlexSearch's page rank.
+        // Current version first, then pages whose title holds the whole
+        // query, then upstream's order: pages with more headings that hold
+        // it, then FlexSearch's page rank.
         if (a._other !== b._other) return a._other ? 1 : -1;
+        if (pageTitleHolds[a._page_rk] !== pageTitleHolds[b._page_rk]) {
+          return pageTitleHolds[a._page_rk] ? -1 : 1;
+        }
         if (pageTitleMatches[a._page_rk] !== pageTitleMatches[b._page_rk]) {
           return pageTitleMatches[b._page_rk] - pageTitleMatches[a._page_rk];
         }

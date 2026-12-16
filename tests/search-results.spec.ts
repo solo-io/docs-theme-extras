@@ -420,6 +420,40 @@ test.describe("search results", () => {
       ).toBeVisible({ timeout: 10_000 });
     });
 
+    test("headings that match one word of the query don't outrank the page that matches all of it", async ({ page }) => {
+      // On docs.solo.io/kagent, "agent builder" listed the PostgreSQL page,
+      // with four "Agent Substrate" headings, ahead of the Agent Builder page
+      // that FlexSearch ranked first: the section search runs with `suggest`,
+      // and every heading it returned counted toward the order.
+      const SECOND = "zqxbuilder";
+      const crowd: Entry = {
+        title: "Crowd",
+        data: Object.fromEntries(
+          Array.from({ length: 4 }, (_, i) => [`s${i}#${PROBE} substrate ${i}`, `${PROBE} substrate`]),
+        ),
+      };
+      const full: Entry = {
+        title: "Canvas",
+        data: { "open#Open the canvas": `Open the ${PROBE} ${SECOND} from the menu.` },
+      };
+      await patchSearch(page, MAIN_PAGE, {
+        before: { "/test/main/probe-crowd/": crowd },
+        after: { "/test/main/probe-target/": full },
+      });
+      await page.goto(MAIN_PAGE);
+      await typeQuery(page, `${PROBE} ${SECOND}`);
+
+      const results = resultsList(page);
+      await expect(results.locator('a[href*="/test/main/probe-target"]').first()).toBeVisible({ timeout: 10_000 });
+      const hrefs = await results.locator("li > a").evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? ""));
+      const crowdAt = hrefs.findIndex((h) => h.includes("/probe-crowd"));
+      expect(crowdAt, "the one-word page is missing; the test no longer exercises the order").toBeGreaterThan(-1);
+      expect(
+        hrefs.findIndex((h) => h.includes("/probe-target")),
+        "a page whose headings each hold one query word outranked the page that holds every word",
+      ).toBeLessThan(crowdAt);
+    });
+
     test("a page past the first 100 matching sections keeps its sections", async ({ page }) => {
       // 5 pages x 30 sections = 150 matching sections ahead of the probe page,
       // more than FlexSearch's default limit of 100, in only 6 pages, so the
