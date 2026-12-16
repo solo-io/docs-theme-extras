@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { target } from "./helpers/target";
 
 const PAGE = "/test/v2/glossary-term/";
@@ -110,12 +110,24 @@ test("an open tooltip slides under the sticky navbar on scroll", async ({ page }
   expect(onTop, "tooltip painted over the navbar").toBe(true);
 });
 
+// Stops the fake clock. `page.clock.install()` alone does NOT freeze time: the
+// fake clock keeps flowing at real speed until `pauseAt`, and `runFor` only
+// adds to it. Without this, a slow runner's real round trips still fired the
+// 200ms hide timer mid-path (Firefox trace, 2026-12-14: hidden after 60ms of
+// `runFor`). Called while the pointer is on the term, so no hide is pending;
+// the 1s jump only fires timers that were already due.
+async function freezeClock(page: Page) {
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.pauseAt(now + 1000);
+}
+
 // A term narrower than its tooltip (kagent's "A2A" is 28px wide) is left from
 // its side on a diagonal path toward Learn more, outside the gap bridge.
 test("the tooltip survives a diagonal path that leaves the term from its side", async ({ page }) => {
   // Each mouse step is a round trip to the browser. On a slow CI runner the
   // real path took longer than HIDE_DELAY, so the tooltip hid before the
-  // pointer arrived (WebKit, both tries). A fake clock fixes the path's time.
+  // pointer arrived. A fake clock, frozen once the tooltip is open, fixes the
+  // path's time at exactly the `runFor` calls below.
   await page.clock.install();
   await page.goto(PAGE);
   await page.mouse.move(0, 0);
@@ -123,6 +135,7 @@ test("the tooltip survives a diagonal path that leaves the term from its side", 
   const tip = term.locator(".tooltip-content");
   await term.hover();
   await expect(tip).toBeVisible();
+  await freezeClock(page);
   const trigger = (await term.boundingBox())!;
   const link = (await tip.getByRole("link", { name: "Learn more" }).boundingBox())!;
   // Step off the term's left edge at its own height, then into the link in
@@ -153,6 +166,7 @@ test("the diagonal-path test would catch a hide that fires mid-path", async ({ p
   const tip = term.locator(".tooltip-content");
   await term.hover();
   await expect(tip).toBeVisible();
+  await freezeClock(page);
   const trigger = (await term.boundingBox())!;
   await page.mouse.move(trigger.x - 4, trigger.y + trigger.height / 2);
   await page.clock.runFor(HIDE_WAIT);
