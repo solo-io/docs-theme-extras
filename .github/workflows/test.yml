@@ -35,7 +35,43 @@ env:
   NODE_VERSION: '20'
 
 jobs:
+  # Skip the suites on a PR that changes only CHANGELOG.md. Not `paths-ignore`:
+  # `test-all` is a required check, and a workflow that never starts never
+  # reports it, so the PR could not merge. Instead this job decides, the suites
+  # skip, and `test-all` passes on that decision alone.
+  #
+  # PRs only. push:main and workflow_dispatch always run everything. On a PR,
+  # HEAD is GitHub's merge commit, so HEAD^1 is the base branch and the diff is
+  # exactly what the PR changes; fetch-depth 2 is enough to have both.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      changelog_only: ${{ steps.diff.outputs.changelog_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+
+      - name: Detect a CHANGELOG-only PR
+        id: diff
+        run: |
+          only=false
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            files=$(git diff --name-only HEAD^1 HEAD)
+            echo "Changed files:"
+            echo "$files"
+            if [ "$files" = "CHANGELOG.md" ]; then
+              only=true
+            fi
+          fi
+          echo "changelog_only=$only" >> "$GITHUB_OUTPUT"
+          echo "changelog_only=$only"
+
   brand:
+    needs: changes
+    if: needs.changes.outputs.changelog_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -43,10 +79,47 @@ jobs:
     # jobs instead of sequentially in one `make test-all`. Wall-clock ~halves
     # at the cost of a second runner. fail-fast off so an OSS failure doesn't
     # cancel the enterprise job (and vice versa) — you want both reports.
+    #
+    # Each brand is also split into three parts, one runner each. The run is
+    # CPU-bound: ~25 min of summed test time on 4 workers put the enterprise
+    # leg at ~7 min of Playwright alone (measured 2026-12-14).
+    #
+    # WHY NOT PLAIN `--shard`. Playwright shards by test COUNT, in order. The
+    # ~2,100 static checks take ~35 s in total and the ~330 `browser` tests
+    # take ~15 min, so `--shard=1/2` put every static check on one runner and
+    # every browser test on the other: no faster. Instead the parts are cut by
+    # project, so each holds roughly the same amount of browser time:
+    #   checks     static, content, browser-crawl, all three cross-browser
+    #   browser-1  first half of the `browser` project
+    #   browser-2  second half
+    # Every part repeats the fixed cost (setup, OS deps, the 18 Hugo builds:
+    # ~2.5 min), so more parts stop paying off quickly.
+    #
+    # Adding a Playwright project? Put it in one part's pw_args, and add it to
+    # EXPECTED_PROJECTS in the "Every Playwright project is in a part" step,
+    # which fails the run until both are done.
+    #
+    # deps_browsers is the set of engines whose OS packages (apt) the part
+    # installs. Only `checks` runs firefox and webkit (the cross-browser-*
+    # projects); the `browser` project is chromium only. Their apt packages are
+    # most of the ~190 MB download, which took 9 minutes on two of six runners
+    # on PR #123 (a slow mirror at ~360 kB/s), so the browser parts skip them.
+    # A part that starts using another engine must add it here.
     strategy:
       fail-fast: false
       matrix:
         brand: [oss, enterprise]
+        part: [checks, browser-1, browser-2]
+        include:
+          - part: checks
+            pw_args: '--project=static --project=content --project=browser-crawl --project=cross-browser-*'
+            deps_browsers: 'chromium firefox webkit'
+          - part: browser-1
+            pw_args: '--project=browser --shard=1/2'
+            deps_browsers: 'chromium'
+          - part: browser-2
+            pw_args: '--project=browser --shard=2/2'
+            deps_browsers: 'chromium'
 
     env:
       # All three engines run on PRs, not just on main. cross-browser.spec.ts is
@@ -56,6 +129,12 @@ jobs:
       # main the only place an engine-specific regression can surface, i.e. after
       # merge. If PR wall-clock needs trimming later, take it from the install
       # step, not from dropping engines.
+      #
+      # PW_BROWSERS is the set of browser BINARIES every part downloads into the
+      # shared ~/.cache/ms-playwright cache, so it stays all three in every part:
+      # a part that cached only chromium would hand the `checks` part a cache
+      # with no firefox or webkit. The OS packages per part are deps_browsers in
+      # the matrix.
       PW_BROWSERS: 'chromium firefox webkit'
       # ubuntu-latest is a 4-core runner for public repos. The brand matrix above
       # already halves wall-clock by giving each brand its own runner; also
@@ -100,6 +179,26 @@ jobs:
       - name: Install npm dependencies
         run: npm ci || npm install
 
+      # The matrix parts name Playwright projects explicitly, so a project
+      # added to playwright.config.ts would belong to no part and its tests
+      # would silently never run. Asking for a project that does not exist
+      # makes Playwright print every project name without collecting tests
+      # (under a second, no build needed), and that list must match this one.
+      # Checked once per brand, in the `checks` part.
+      - name: Every Playwright project is in a part
+        if: matrix.part == 'checks'
+        env:
+          EXPECTED_PROJECTS: 'browser browser-crawl content cross-browser-chromium cross-browser-firefox cross-browser-webkit static'
+        run: |
+          actual=$(npx playwright test --list --project=__list_projects__ 2>&1 \
+            | sed -n 's/.*Available projects: //p' | tr -d '" ' | tr ',' '\n' | sort | xargs)
+          expected=$(echo "$EXPECTED_PROJECTS" | tr ' ' '\n' | sort | xargs)
+          echo "projects in playwright.config.ts: $actual"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::Playwright projects changed. Expected: $expected. Add the new project to a part's pw_args in the matrix, then to EXPECTED_PROJECTS."
+            exit 1
+          fi
+
       # Every run installs the same three engines now, so the key needs no
       # browser-set component (the PW_BROWSER_TAG split existed only to keep a
       # PR's chromium-only cache from being restored by a main run that needed
@@ -134,35 +233,59 @@ jobs:
             /etc/apt/sources.list.d/*.sources \
             /etc/apt/apt-mirrors.txt 2>/dev/null || true
 
-      # timeout-minutes guards the `sudo apt-get` that --with-deps/install-deps
-      # runs: on a bad runner it can hang on a dpkg lock or a stalled mirror.
-      # Only the browser binaries are cached (~/.cache/ms-playwright above) —
-      # the OS-level apt packages are reinstalled from scratch on every fresh
-      # runner regardless of that cache's hit/miss, and a slow mirror can push
-      # the ~114MB webkit codec stack past 5 minutes on its own (observed on
-      # PR #30). 10 is generous — a genuine hang still fails well short of the
-      # 15-min job budget, and the step is re-runnable.
+      # Binaries only (no --with-deps): they come from Playwright's CDN, not
+      # apt, and all three always go into the cache. See PW_BROWSERS.
       - name: Install Playwright browsers
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         timeout-minutes: 10
-        run: npx playwright install --with-deps ${{ env.PW_BROWSERS }}
+        run: npx playwright install ${{ env.PW_BROWSERS }}
 
-      - name: Install Playwright OS deps (cache-hit path)
-        if: steps.playwright-cache.outputs.cache-hit == 'true'
+      # Only the browser binaries are cached (~/.cache/ms-playwright above);
+      # the OS-level apt packages are reinstalled on every fresh runner. A
+      # healthy mirror does this in about a minute. A slow one does not recover
+      # by waiting: on PR #123 two runners spent ~9 minutes at ~360 kB/s while
+      # the other four took a minute. So each attempt gets 4 minutes and then
+      # one retry, which opens new connections (archive.ubuntu.com is
+      # round-robin DNS, so it can land on another server) and keeps the .debs
+      # already in /var/cache/apt/archives.
+      #
+      # The whole command runs under `sudo timeout`, not `timeout sudo`: as
+      # root, Playwright calls apt-get itself, so the timeout kills apt-get
+      # directly. Through sudo the kill would reach only sudo, and an orphaned
+      # apt-get would keep the dpkg lock and block the retry. `dpkg --configure
+      # -a` finishes any package the kill left half-installed.
+      #
+      # timeout-minutes is the backstop for two full attempts plus cleanup.
+      - name: Install Playwright OS deps (${{ matrix.deps_browsers }})
         timeout-minutes: 10
-        run: npx playwright install-deps ${{ env.PW_BROWSERS }}
+        env:
+          DEPS_BROWSERS: ${{ matrix.deps_browsers }}
+        run: |
+          pw="$(pwd)/node_modules/.bin/playwright"
+          node="$(command -v node)"
+          for attempt in 1 2; do
+            if sudo timeout -k 30s 4m "$node" "$pw" install-deps $DEPS_BROWSERS; then
+              exit 0
+            fi
+            echo "::warning::OS deps attempt $attempt failed or passed 4 minutes (slow apt mirror?)"
+            sudo dpkg --configure -a || true
+          done
+          echo "::error::Could not install Playwright OS deps in two attempts"
+          exit 1
 
       # Override HUGO=hugo160 (the local convention) with HUGO=hugo (what
       # peaceiris/actions-hugo installs the binary as). Each matrix job runs a
-      # single brand: test-<brand> chains build-<brand> + test-<brand>.
-      - name: Run test-${{ matrix.brand }}
-        run: HUGO=hugo make test-${{ matrix.brand }}
+      # single brand and one part of its tests: test-<brand> chains the builds
+      # and then `playwright test` with the part's pw_args through PW_ARGS.
+      # Every part runs all the builds, because the specs read several of them.
+      - name: Run test-${{ matrix.brand }} (${{ matrix.part }})
+        run: HUGO=hugo make test-${{ matrix.brand }} PW_ARGS='${{ matrix.pw_args }}'
 
       - name: Upload Playwright HTML report on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report-${{ matrix.brand }}
+          name: playwright-report-${{ matrix.brand }}-${{ matrix.part }}
           path: playwright-report
           retention-days: 7
 
@@ -170,7 +293,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: hugo-build-logs-${{ matrix.brand }}
+          name: hugo-build-logs-${{ matrix.brand }}-${{ matrix.part }}
           path: |
             .build-oss.log
             .build-enterprise.log
@@ -188,6 +311,8 @@ jobs:
   # synthetic pypdf document, so this stays a fast unit suite; rendering is
   # covered by actually publishing a book.
   python-scripts:
+    needs: changes
+    if: needs.changes.outputs.changelog_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -212,14 +337,21 @@ jobs:
   #
   # `if: always()` so this runs even when a matrix leg fails; the step then
   # asserts the aggregate result, and `cancelled`/`skipped` fail too (only a
-  # literal success passes).
+  # literal success passes). The one exception is a CHANGELOG-only PR, where the
+  # `changes` job skipped both suites on purpose. If `changes` itself fails, its
+  # output is empty, so the suites' skipped results still fail this check.
   test-all:
-    needs: [brand, python-scripts]
+    needs: [changes, brand, python-scripts]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Assert every brand leg succeeded
         run: |
+          if [ "${{ needs.changes.outputs.changelog_only }}" = "true" ]; then
+            echo "Only CHANGELOG.md changed; suites skipped on purpose."
+            exit 0
+          fi
+          echo "changes result:        ${{ needs.changes.result }}"
           echo "brand result:          ${{ needs.brand.result }}"
           echo "python-scripts result: ${{ needs.python-scripts.result }}"
           [ "${{ needs.brand.result }}" = "success" ]

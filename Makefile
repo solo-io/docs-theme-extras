@@ -242,11 +242,17 @@ build-changes:
 # other job — and dev-subpath-baseurl.spec.ts, like every spec here, SKIPS on a
 # missing build rather than failing. Dropping it from one target would have cost
 # nothing visible and half the coverage.
+#
+# PW_ARGS passes extra arguments to `playwright test`. CI uses it to shard each
+# brand across runners (`PW_ARGS=--shard=1/2`); locally it is handy for
+# `PW_ARGS="--project=static"` or a single spec file. Empty by default.
+PW_ARGS ?=
+
 test-oss: build-oss build-devpath build-flat build-nosections build-section-title build-section-current build-docs-nav build-offline build-nobook build-prodhost build-sitemap-i18n build-changes
-	DOCS_TEST_CONFIG=$(abspath ./fixture/.docs-test-oss.toml) npx playwright test
+	DOCS_TEST_CONFIG=$(abspath ./fixture/.docs-test-oss.toml) npx playwright test $(PW_ARGS)
 
 test-enterprise: build-enterprise build-devpath build-flat build-nosections build-section-title build-section-current build-docs-nav build-offline build-nobook build-prodhost build-sitemap-i18n build-changes
-	DOCS_TEST_CONFIG=$(abspath ./fixture/.docs-test-enterprise.toml) npx playwright test
+	DOCS_TEST_CONFIG=$(abspath ./fixture/.docs-test-enterprise.toml) npx playwright test $(PW_ARGS)
 
 # Run both brand variants. CI default — surfaces brand-specific regressions
 # before consumers see them.
