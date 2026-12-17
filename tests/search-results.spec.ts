@@ -420,38 +420,77 @@ test.describe("search results", () => {
       ).toBeVisible({ timeout: 10_000 });
     });
 
-    test("headings that match one word of the query don't outrank the page that matches all of it", async ({ page }) => {
-      // On docs.solo.io/kagent, "agent builder" listed the PostgreSQL page,
-      // with four "Agent Substrate" headings, ahead of the Agent Builder page
-      // that FlexSearch ranked first: the section search runs with `suggest`,
-      // and every heading it returned counted toward the order.
-      const SECOND = "zqxbuilder";
-      const crowd: Entry = {
-        title: "Crowd",
-        data: Object.fromEntries(
-          Array.from({ length: 4 }, (_, i) => [`s${i}#${PROBE} substrate ${i}`, `${PROBE} substrate`]),
-        ),
-      };
-      const full: Entry = {
-        title: "Canvas",
-        data: { "open#Open the canvas": `Open the ${PROBE} ${SECOND} from the menu.` },
-      };
-      await patchSearch(page, MAIN_PAGE, {
-        before: { "/test/main/probe-crowd/": crowd },
-        after: { "/test/main/probe-target/": full },
-      });
-      await page.goto(MAIN_PAGE);
-      await typeQuery(page, `${PROBE} ${SECOND}`);
+    // Heading and title ranking (performSearch, holdsAll). FlexSearch's own
+    // order for these pages is crowd, target, titled: the crowd page holds
+    // both query words at the very start, the other two only after 30 filler
+    // words. So each test below passes only because of the rule it names,
+    // never because FlexSearch already ranked the page first.
+    //
+    // On docs.solo.io/kagent, "agent builder" listed the PostgreSQL page, with
+    // four "Agent Substrate" headings, ahead of the Agent Builder page that
+    // FlexSearch ranked first: the section search runs with `suggest`, and
+    // every heading it returned counted toward the order.
+    const SECOND = "zqxbuilder";
+    const PAD = Array.from({ length: 30 }, (_, i) => `filler${i}`).join(" ");
+    const rankCrowd: Entry = {
+      title: "Crowd",
+      data: {
+        "s0#Overview": `${PROBE} ${SECOND}`,
+        ...Object.fromEntries(Array.from({ length: 4 }, (_, i) => [`s${i + 1}#${PROBE} substrate ${i + 1}`, `${PROBE} substrate`])),
+      },
+    };
+    // One heading that holds both words.
+    const rankTarget: Entry = {
+      title: "Canvas",
+      data: { "intro#Introduction": `${PAD} ${PROBE} ${SECOND}`, [`open#Open the ${PROBE} ${SECOND}`]: "Open it." },
+    };
+    // A page title that holds both words, and no heading that does. With no
+    // top section (key without `#`), the title is not in the indexed text.
+    const rankTitled: Entry = { title: `${PROBE} ${SECOND}`, data: { "s0#Details": `${PAD} ${PROBE} ${SECOND}` } };
 
+    async function rankedRoutes(page: Page, query: string, pages: Record<string, Entry>): Promise<string[]> {
+      const { "/test/main/probe-crowd/": crowd, ...rest } = pages;
+      await patchSearch(page, MAIN_PAGE, { before: { "/test/main/probe-crowd/": crowd }, after: rest });
+      await page.goto(MAIN_PAGE);
+      await typeQuery(page, query);
       const results = resultsList(page);
-      await expect(results.locator('a[href*="/test/main/probe-target"]').first()).toBeVisible({ timeout: 10_000 });
+      await expect(results.locator('a[href*="/test/main/probe-crowd"]').first()).toBeVisible({ timeout: 10_000 });
       const hrefs = await results.locator("li > a").evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? ""));
-      const crowdAt = hrefs.findIndex((h) => h.includes("/probe-crowd"));
-      expect(crowdAt, "the one-word page is missing; the test no longer exercises the order").toBeGreaterThan(-1);
+      // One entry per page group, in order.
+      return [...new Set(hrefs.filter((h) => h.includes("/test/main/probe-")).map((h) => h.split("#")[0]))];
+    }
+
+    test("a heading that holds every query word outranks headings that hold one", async ({ page }) => {
+      const order = await rankedRoutes(page, `${PROBE} ${SECOND}`, {
+        "/test/main/probe-crowd/": rankCrowd,
+        "/test/main/probe-target/": rankTarget,
+      });
       expect(
-        hrefs.findIndex((h) => h.includes("/probe-target")),
-        "a page whose headings each hold one query word outranked the page that holds every word",
-      ).toBeLessThan(crowdAt);
+        order,
+        "a page whose headings each hold one query word outranked the page with a heading that holds every word",
+      ).toEqual(["/test/main/probe-target/", "/test/main/probe-crowd/"]);
+    });
+
+    test("a page whose title holds the whole query is listed first", async ({ page }) => {
+      const order = await rankedRoutes(page, `${PROBE} ${SECOND}`, {
+        "/test/main/probe-crowd/": rankCrowd,
+        "/test/main/probe-target/": rankTarget,
+        "/test/main/probe-titled/": rankTitled,
+      });
+      expect(order[0], "the page titled with the query is not first").toBe("/test/main/probe-titled/");
+    });
+
+    test("filler words in the query don't stop a heading from counting", async ({ page }) => {
+      // No heading holds "how" or "to". Counting them would leave every page
+      // at zero and the order at FlexSearch's, with the crowd page first.
+      const order = await rankedRoutes(page, `how to ${PROBE} ${SECOND}`, {
+        "/test/main/probe-crowd/": rankCrowd,
+        "/test/main/probe-target/": rankTarget,
+      });
+      expect(order, "a filler word kept the heading that holds the rest of the query from counting").toEqual([
+        "/test/main/probe-target/",
+        "/test/main/probe-crowd/",
+      ]);
     });
 
     test("a page past the first 100 matching sections keeps its sections", async ({ page }) => {

@@ -26,7 +26,8 @@
 //      `params.search.flexsearch.preload = false`), in 40 ms slices.
 //   6. A 100 ms debounce and a "Loading search…" line while the index builds.
 //   7. Headings and page titles move a page up only when they hold every
-//      query word. Upstream counts headings that match any one word.
+//      query word, filler words ("how", "to", "the") aside. Upstream counts
+//      headings that match any one word, and has no title tier.
 
 // Render the search data as JSON, one file per version tree (see
 // utils/search-data-by-version.html). Unversioned routes go in
@@ -88,6 +89,26 @@
     'mug'
   );
   const encode = (str) => { return ('' + str).toLowerCase().match(regex) ?? []; };
+
+  const tokenize = '{{- site.Params.search.flexsearch.tokenize | default  "forward" -}}';
+  // Whether an indexed word matches a query word the way the tokenizer above
+  // indexed it: a prefix for `forward`, a prefix or suffix for `reverse` and
+  // `bidirectional`, any part for `full`, and the whole word otherwise
+  // (FlexSearch 0.8 treats `strict`, `exact`, `default` and unknown values alike).
+  const wordMatches = {
+    forward: (w, t) => w.startsWith(t),
+    reverse: (w, t) => w.startsWith(t) || w.endsWith(t),
+    bidirectional: (w, t) => w.startsWith(t) || w.endsWith(t),
+    full: (w, t) => w.includes(t)
+  }[tokenize] || ((w, t) => w === t);
+
+  // Words left out of a query when testing headings and titles (holdsAll in
+  // performSearch). FlexSearch itself still searches them. Without this list
+  // a question such as "how do I create an agent" matched no heading at all,
+  // because no heading holds "how", "do" and "i".
+  const QUERY_FILLER = new Set(
+    'a an and are as at be by can do does for from how i in into is it my of on or the to use using what when where which why with you your'.split(' ')
+  );
 
   let pageIndex;
   let sectionIndex;
@@ -184,8 +205,6 @@
   }
 
   async function buildIndex() {
-    const tokenize = '{{- site.Params.search.flexsearch.tokenize | default  "forward" -}}';
-
     pageIndex = new FlexSearch.Document({
       tokenize,
       encode,
@@ -383,15 +402,18 @@
     }
 
     // A heading or page title counts toward the order below only when it holds
-    // EVERY query word, each as a word prefix (the index tokenizes "forward").
-    // The section search runs with `suggest`, so its hits include headings
-    // that match ONE word. Counting those let a page with four "Agent
-    // Substrate" headings outrank the Agent Builder page, FlexSearch's top
-    // hit, for "agent builder" on docs.solo.io/kagent.
-    const queryTerms = encode(query);
+    // EVERY query word, filler words aside, matched as the tokenizer matches
+    // them (wordMatches). The section search runs with `suggest`, so its hits
+    // include headings that match ONE word. Counting those let a page with four
+    // "Agent Substrate" headings outrank the Agent Builder page, FlexSearch's
+    // top hit, for "agent builder" on docs.solo.io/kagent. A query of only
+    // filler words keeps them all.
+    const allTerms = encode(query);
+    const contentTerms = allTerms.filter((t) => !QUERY_FILLER.has(t));
+    const queryTerms = contentTerms.length ? contentTerms : allTerms;
     const holdsAll = (text) => {
       const words = encode(text);
-      return queryTerms.length > 0 && queryTerms.every((t) => words.some((w) => w.startsWith(t)));
+      return queryTerms.length > 0 && queryTerms.every((t) => words.some((w) => wordMatches(w, t)));
     };
 
     const groups = [];
@@ -429,9 +451,15 @@
         matches: []
       };
 
+      // Headings that hold the query, each once, up to the number of rows the
+      // reader sees (`maxSectionResults`), so a long reference page does not
+      // win on headings past the ones listed. The page's own top section
+      // (a URL with no `#`) is titled with the page title, which
+      // pageTitleHolds already counts.
       const counted = {};
       for (const { doc } of sectionResults) {
-        if (counted[doc.url]) continue;
+        if (pageTitleMatches[i] >= maxSectionResults) break;
+        if (counted[doc.url] || !doc.url.includes('#')) continue;
         counted[doc.url] = true;
         if (holdsAll(doc.title)) pageTitleMatches[i]++;
       }
@@ -465,8 +493,9 @@
     return shown
       .sort((a, b) => {
         // Current version first, then pages whose title holds the whole
-        // query, then upstream's order: pages with more headings that hold
-        // it, then FlexSearch's page rank.
+        // query, then pages with more headings that hold the whole query
+        // (upstream counts headings that match any one word), then
+        // FlexSearch's page rank.
         if (a._other !== b._other) return a._other ? 1 : -1;
         if (pageTitleHolds[a._page_rk] !== pageTitleHolds[b._page_rk]) {
           return pageTitleHolds[a._page_rk] ? -1 : 1;
