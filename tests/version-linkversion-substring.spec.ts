@@ -24,7 +24,13 @@ const has = (marker: string) => fs.readFileSync(PAGE, "utf8").includes(marker);
 
 test.describe("version gating when a linkVersion is a substring of the segment", () => {
   test.skip(!IS_FIXTURE_TARGET, "fixture-only content shape");
-  test.skip(!fs.existsSync(PAGE), "v12/gating not built (config without the v12 entry)");
+
+  // Fail rather than skip when the page is missing. All four fixture configs
+  // declare v12, so a missing page means the entry or the fixture was dropped,
+  // and a skip would hide the lost coverage.
+  test("the v12 gating page is built", () => {
+    expect(fs.existsSync(PAGE), `${PAGE} was not built. Check the v12 entry in the hugo-*.toml configs.`).toBe(true);
+  });
 
   test("include-if on the page's own version renders", () => {
     expect(

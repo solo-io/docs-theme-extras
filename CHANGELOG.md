@@ -24,11 +24,14 @@ deliberately, one PR at a time. Never use floating refs in production hugo confi
 
 ---
 
-## [Unreleased]
+
+## [0.9.2] — 2026-12-18
+
+Patch: version gates match the page's own version exactly. No site needs config or content edits. Pages render the same on every current consumer, and kagent can drop its local copy of `version.html` after it bumps to this release.
 
 ### Fix — version gates match the page's own version exactly (`layouts/_shortcodes/version.html`, `tests/version-linkversion-substring.spec.ts`)
 
-A version gate could render content that was gated out of the page's own version. `version.html` compared the page's URL segment with each entry's `linkVersion` through Go's `in`, which is a substring test on two strings. kagent's frozen 1.0.x tree is the case that surfaced it: the segment `1.0.x` contains `0.x`, so a 1.0.x page matched the 0.x entry as well as its own. When a gate failed for the 1.0.x entry, the loop retried the gate against the 0.x entry, where it passed, so `exclude-if="1.0.x"` content rendered on the 1.0.x tree. Both comparisons now use `eq`. A URL that does not resolve to an exact `linkVersion` still falls through to the existing path-segment walk, which already matched exactly. No published page shows the defect yet, because kagent held the 1.0.x cutover for this fix. To verify, build kagent-dev/website with a `1.0.x` entry and check that https://kagent.dev/docs/kagent/1.0.x/operations/run-and-maintain/operational-considerations/ has no "Encrypt runtime calls to the controller" section. Verified with a new hidden fixture entry, `v12`. Its segment contains the `linkVersion` of the `v1` entry. The new spec fails two of three assertions on the old shortcode and passes on the fix. The rest of `make test-oss` shows no new failures. Every remaining failure also fails on `main`.
+A version gate could render content that was gated out of the page's own version. `version.html` compared the page's URL segment with each entry's `linkVersion` through Go's `in`, which is a substring test on two strings. kagent's frozen 1.0.x tree surfaced the bug. The segment `1.0.x` contains `0.x`, so a 1.0.x page matched the 0.x entry as well as its own. When a gate failed for the 1.0.x entry, the loop retried the gate against the 0.x entry, where it passed, so `exclude-if="1.0.x"` content rendered on the 1.0.x tree. Both comparisons now use `eq`. A URL that does not resolve to an exact `linkVersion` still falls through to the existing path-segment walk, which already matched exactly. No published page shows the defect yet, because kagent held the 1.0.x cutover for this fix. To verify, build kagent-dev/website with a `1.0.x` entry and check that https://kagent.dev/docs/kagent/1.0.x/operations/run-and-maintain/operational-considerations/ has no "Encrypt runtime calls to the controller" section. Verified with a new hidden fixture entry, `v12`. Its segment contains the `linkVersion` of the `v1` entry. The new spec fails two of three assertions on the old shortcode and passes on the fix. The rest of `make test-oss` shows no new failures. Every remaining failure also fails on `main`.
 
 ---
 
