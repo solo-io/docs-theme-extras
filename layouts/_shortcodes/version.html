@@ -50,13 +50,20 @@
          /<folder>/<linkVersion>/... (solo docs, test fixture). Consumers
          like kgw use /docs/<section>/<linkVersion>/... where FirstSection
          is /docs/ and `folder` isn't set, so $condition lands on "docs"
-         and matches nothing. When the derived $condition contains no
+         and matches nothing. When the derived $condition is not exactly a
          known linkVersion, walk the URL segments and pick the first one
          that matches a linkVersion. Only fires when the original logic
-         missed, so it can't break the solo / fixture paths. */ -}}
+         missed, so it can't break the solo / fixture paths.
+
+         Both this check and the NORMAL PATH below compare with `eq`, never
+         `in`. Go's `in` on two strings is a substring test, so a page under
+         /1.0.x/ matched the "0.x" entry too, and a page under /v12/ matched
+         "v1". When the page's own entry failed its gate, the loop retried the
+         gate against the substring entry, and `exclude-if="1.0.x"` content
+         rendered on the 1.0.x tree. */ -}}
   {{- $matched := false -}}
   {{- range $versions -}}
-    {{- if and (ne .linkVersion "") (in $condition .linkVersion) -}}
+    {{- if and (ne .linkVersion "") (eq $condition .linkVersion) -}}
       {{- $matched = true -}}
     {{- end -}}
   {{- end -}}
@@ -98,7 +105,7 @@
        matching in the Python doc-test extractor (_evaluate_version_block). */ -}}
 {{- if ne $condition "" -}}
   {{- range $versions -}}
-    {{- if and (in $condition .linkVersion) (not $emitted) -}}
+    {{- if and (eq $condition .linkVersion) (not $emitted) -}}
       {{- $productMatches := or (not $currentProduct) (eq .product $currentProduct) -}}
       {{- if $productMatches -}}
         {{- if partial "utils/gate-decide.html" (dict "sc" $ "tokens" (slice .version .linkVersion)) -}}
