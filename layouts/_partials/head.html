@@ -56,7 +56,10 @@
   {{ partialCached "favicons.html" . -}}
   <title>
     {{- if .IsHome -}}
-      {{ .Site.Title -}}
+      {{- /* `params.themeExtras.homeTitle` gives the home page a longer
+             <title> than the site title, which every other page ends with
+             ("Page – Site title"). Defaults to the site title. */ -}}
+      {{ partial "utils/home-title.html" . -}}
     {{ else -}}
       {{ with .Title }}{{ . }} – {{ end -}}
       {{ .Site.Title -}}

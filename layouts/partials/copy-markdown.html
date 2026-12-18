@@ -465,6 +465,13 @@
              reader cannot reach. */ -}}
       {{- if not site.Params.offline -}}
       <li class="copy-md-dropdown-sep" role="separator"></li>
+      {{- /* "Connect to Docs MCP" opens the Solo docs MCP service, which
+             indexes only the sites it is set up for. A site it does not cover
+             sets `params.themeExtras.docsMcp = false` to drop the item and keep
+             the "Open in" items. Default on, so existing sites are unchanged. */ -}}
+      {{- $docsMcp := true -}}
+      {{- with site.Params.themeExtras -}}{{- if eq .docsMcp false -}}{{- $docsMcp = false -}}{{- end -}}{{- end -}}
+      {{- if $docsMcp -}}
       <li role="none">
         <button role="menuitem" data-action="connect-docs-mcp">
           <svg width="14" height="14" viewBox="9 9 180 180" fill="none" aria-hidden="true" style="flex-shrink:0;">
@@ -475,6 +482,7 @@
           Connect to Docs MCP
         </button>
       </li>
+      {{- end -}}
       <li role="none">
         <button role="menuitem" data-action="open-claude">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="flex-shrink:0;">

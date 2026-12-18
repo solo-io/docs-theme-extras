@@ -103,7 +103,38 @@ publishDir = "public-docs-nav/test"
       label = "MARKER_SUBNAV_MISSING"
       paths = ["does-not-exist"]
 
+  # The automatic theme toggle, which the mobile menu must offer too (see the
+  # menu below).
+  [params.theme]
+    displayToggle = true
   # No product mark in this build, so a tutorial-banner with art="logo" shows
-  # its fallback (the stripes). The brand builds set one.
+  # its fallback (the stripes). The brand builds set one. docsMcp and homeTitle
+  # are checked by "consumer navbar and head options" in tests/docs-nav.spec.ts.
   [params.themeExtras]
     productMark = ""
+    docsMcp = false
+    homeTitle = "MARKER_HOME_TITLE"
+
+# Consumer navbar and head options (tests/docs-nav.spec.ts, "consumer navbar
+# and head options"). This menu replaces hugo-oss.toml's, so it has no `type:
+# theme-toggle` entry and the automatic toggle (displayToggle) renders instead.
+[[menu.main]]
+  name = "MARKER_LOCAL_HREF"
+  weight = 1
+  [menu.main.params]
+    localHref = "/marker-local-href/"
+
+[[menu.main]]
+  name = "GitHub"
+  weight = 2
+  url = "https://github.com/solo-io"
+  [menu.main.params]
+    icon = "github"
+
+# The home page's .md twin (layouts/home.markdown.md), checked by "consumer
+# navbar and head options". Same as hugo-oss.toml's outputs plus markdown on
+# home.
+[outputs]
+  home = ["HTML", "RSS", "llms", "markdown"]
+  page = ["HTML", "markdown"]
+  section = ["HTML", "RSS", "markdown"]
