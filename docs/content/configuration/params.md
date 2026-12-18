@@ -34,6 +34,18 @@ Turns the change-highlights overlay on or off. Unset, it is on under `hugo serve
 
 Read in [`layouts/_partials/utils/change-highlights-enabled.html`](https://github.com/solo-io/docs-theme-extras/blob/main/layouts/_partials/utils/change-highlights-enabled.html), [`layouts/_partials/utils/change-highlights.html`](https://github.com/solo-io/docs-theme-extras/blob/main/layouts/_partials/utils/change-highlights.html).
 
+## `themeExtras.docsMcp`
+
+Shows the "Connect to Docs MCP" item in the Copy as Markdown menu. Defaults to `true`. The item opens the Solo docs MCP service, which indexes only the sites it is set up for, so a site that service does not cover sets `false`. The "Open in" items stay. `params.offline` removes the item along with the "Open in" items.
+
+Read in [`layouts/partials/copy-markdown.html`](https://github.com/solo-io/docs-theme-extras/blob/main/layouts/partials/copy-markdown.html).
+
+## `themeExtras.homeTitle`
+
+The home page's `<title>`. Defaults to `site.Title`. Every other page's title is "Page – site title", so a descriptive home title such as `"Acme docs | Manage widgets"` belongs here rather than in the site title, where it would lengthen every page's title.
+
+Read in [`layouts/_partials/head.html`](https://github.com/solo-io/docs-theme-extras/blob/main/layouts/_partials/head.html), [`layouts/_partials/utils/home-title.html`](https://github.com/solo-io/docs-theme-extras/blob/main/layouts/_partials/utils/home-title.html).
+
 ## `themeExtras.logo`
 
 Logo used in the schema.org `Organization` block. Falls back to the navbar logo, and is left empty when neither is set. This is metadata only — it does not affect what renders in the navbar.

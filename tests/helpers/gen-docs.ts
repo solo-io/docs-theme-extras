@@ -107,6 +107,17 @@ const PARAM_DOCS: Record<string, string> = {
     "written `static/_extras/changes.json`. See " +
     "[Change highlights](../change-highlights/) for what reviewers see and " +
     "how to set it up.",
+  docsMcp:
+    "Shows the \"Connect to Docs MCP\" item in the Copy as Markdown menu. " +
+    "Defaults to `true`. The item opens the Solo docs MCP service, which " +
+    "indexes only the sites it is set up for, so a site that service does " +
+    "not cover sets `false`. The \"Open in\" items stay. `params.offline` " +
+    "removes the item along with the \"Open in\" items.",
+  homeTitle:
+    "The home page's `<title>`. Defaults to `site.Title`. Every other page's " +
+    "title is \"Page – site title\", so a descriptive home title such as " +
+    "`\"Acme docs | Manage widgets\"` belongs here rather than in the site " +
+    "title, where it would lengthen every page's title.",
   logo:
     "Logo used in the schema.org `Organization` block. Falls back to the " +
     "navbar logo, and is left empty when neither is set. This is metadata only " +

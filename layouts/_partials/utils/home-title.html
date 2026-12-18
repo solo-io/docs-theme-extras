@@ -1,0 +1,13 @@
+{{- /*
+  Returns the home page's <title>: `params.themeExtras.homeTitle` when set,
+  otherwise the site title.
+
+  Every other page's <title> is "Page – Site title", so a site that wants a
+  descriptive home title ("Acme docs | Manage widgets") can't put it in the site
+  title without lengthening every page. homeTitle changes the home page only.
+
+  Context: any page (only the site config is read).
+*/ -}}
+{{- $title := site.Title -}}
+{{- with site.Params.themeExtras -}}{{- with .homeTitle -}}{{- $title = . -}}{{- end -}}{{- end -}}
+{{- return $title -}}

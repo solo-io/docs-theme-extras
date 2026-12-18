@@ -197,6 +197,55 @@ test.describe("docs navigation opt-ins", () => {
     expect(home).toContain('http-equiv="refresh" content="0; url=/test/v2/"');
     expect(page("v2/everything")).not.toContain("window.location.replace");
   });
+
+  // Options a site served under a baseURL path (agentdesktop.dev/docs/) needs:
+  // links to same-origin pages above /docs/, a theme toggle on phones, hiding
+  // the docs MCP item, and a home <title> of its own.
+  test.describe("consumer navbar and head options", () => {
+    /** The mobile menu (below md), from its container to the end of the navbar. */
+    function mobileMenu(html: string): string {
+      const start = html.indexOf('id="mobile-icons-menu"');
+      if (start < 0) return "";
+      return html.slice(start, html.indexOf("</nav>", start));
+    }
+
+    test("a localHref entry links verbatim on the desktop bar and in the mobile menu", () => {
+      const html = page("v2/everything");
+      const menu = mobileMenu(html);
+      expect(menu, "no mobile menu").not.toBe("");
+      expect(menu, "localHref entry missing from the mobile menu").toContain('href="/marker-local-href/"');
+      expect(menu).toContain("MARKER_LOCAL_HREF");
+      const desktop = html.replace(menu, "");
+      expect(desktop, "localHref entry missing from the desktop bar").toContain('href="/marker-local-href/"');
+      // Not resolved against baseURL, which would give /test/marker-local-href/.
+      expect(html).not.toContain("/test/marker-local-href/");
+    });
+
+    test("the automatic theme toggle has a mobile-menu button", () => {
+      const menu = mobileMenu(page("v2/everything"));
+      expect(menu, "displayToggle with no theme-toggle entry left phones without a toggle").toContain(
+        "toggleMobileTheme()",
+      );
+    });
+
+    test("docsMcp = false drops Connect to Docs MCP and keeps the Open in items", () => {
+      const html = page("v2/everything");
+      expect(html).not.toContain('data-action="connect-docs-mcp"');
+      expect(html).toContain('data-action="open-claude"');
+    });
+
+    test("a site that lists markdown for the home page gets index.md", () => {
+      const md = path.join(ROOT, "index.md");
+      expect(fs.existsSync(md), "no home.markdown.md, so no index.md").toBe(true);
+      expect(fs.readFileSync(md, "utf8")).toMatch(/^# \S/m);
+    });
+
+    test("homeTitle sets the home page's <title> only", () => {
+      const home = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+      expect(home).toContain("<title>MARKER_HOME_TITLE</title>");
+      expect(page("v2/everything")).not.toContain("MARKER_HOME_TITLE");
+    });
+  });
 });
 
 // The default side: a branded fixture sets none of the keys, so none of the
@@ -215,5 +264,12 @@ test.describe("docs navigation stays off by default", () => {
     expect(html).toContain("section-dropdown-menu");
     const home = fs.readFileSync(path.join(target.productRoot, "index.html"), "utf8");
     expect(home).not.toContain("window.location.replace");
+  });
+
+  test("the docs MCP item shows and the home <title> is the site title", () => {
+    const html = fs.readFileSync(DEFAULT_PAGE, "utf8");
+    expect(html).toContain('data-action="connect-docs-mcp"');
+    const home = fs.readFileSync(path.join(target.productRoot, "index.html"), "utf8");
+    expect(home).toMatch(/<title>Docs framework test fixture \([^)]*\)<\/title>/);
   });
 });

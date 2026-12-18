@@ -1,0 +1,15 @@
+{{- /*
+  Returns a menu entry's `params.localHref`, or "" when it has none.
+
+  A site served under a baseURL path (for example https://example.dev/docs/)
+  can't link to same-origin pages above that path with a menu `url`: Hugo
+  resolves a root-relative `url = "/blog/"` against baseURL and renders
+  /docs/blog/. An entry sets `params.localHref = "/blog/"` instead, and the
+  navbar emits it verbatim, on the desktop bar and in the mobile menu, so a
+  click stays on the current host (localhost, a preview, or production).
+
+  Context: a menu entry (navigation.MenuEntry).
+*/ -}}
+{{- $href := "" -}}
+{{- with .Params -}}{{- with .localHref -}}{{- $href = . -}}{{- end -}}{{- end -}}
+{{- return $href -}}

@@ -1,14 +1,15 @@
 ---
 title: Docs navigation and landing pages
 description: >-
-  The opt-in product sub-nav, grouped sidebar, section selector link, home redirect, and the accent color of the landing components.
+  The opt-in product sub-nav, grouped sidebar, section selector link, home redirect, navbar links above the base URL, and the accent color of the landing components.
 weight: 22
 ---
 
-Five opt-in features that let a product's docs read like a product site: a
+Six opt-in features that let a product's docs read like a product site: a
 sub-navigation bar of the product's top-level areas, a hand-arranged left nav
 with named groups and categories, a section selector that is a plain link, a
-home page that sends the reader straight to the docs, and an accent color for
+home page that sends the reader straight to the docs, navbar links to pages
+above a `/docs/` base URL, and an accent color for
 the landing and guide shortcodes (`landing-hero`, `tutorial-banner`,
 `tile-grid`, and the rest). kagent-oss-website shipped them first as its own
 layouts.
@@ -135,6 +136,27 @@ The home page sends the reader to that page. A script in `<head>` runs
 `location.replace`, so the home page stays out of the browser history, and a
 meta refresh covers readers without JavaScript. Use it when the home page has no
 content of its own and the host cannot answer with an HTTP redirect.
+
+## Navbar links above the base URL
+
+A site served under a path, such as `https://example.dev/docs/`, often links its
+navbar to pages on the same host above that path: the marketing home at `/` or
+a blog at `/blog/`. A menu `url` can't do that, because Hugo resolves a
+root-relative `url = "/blog/"` against `baseURL` and renders `/docs/blog/`. Set
+`params.localHref` on the entry instead:
+
+```toml
+[[menu.main]]
+  name = "Blog"
+  weight = 2
+  [menu.main.params]
+    localHref = "/blog/"
+```
+
+The navbar emits `localHref` as written, on the desktop bar and in the mobile
+menu, so a click stays on the current host: `localhost`, a preview, or
+production. An absolute URL such as `https://example.dev/blog/` also works, but
+it opens in a new tab and leaves a local or preview build for production.
 
 ## Accent color
 
