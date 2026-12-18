@@ -493,6 +493,32 @@ test.describe("search results", () => {
       ]);
     });
 
+    test("with no full match, a title that holds more query words goes first", async ({ page }) => {
+      // No title or heading holds both words, so both full-match rules score
+      // zero. On docs.solo.io/kagent, "access policy" then listed the
+      // PostgreSQL page ahead of the Policies page, on FlexSearch's rank alone.
+      const order = await rankedRoutes(page, `${PROBE} ${SECOND}`, {
+        "/test/main/probe-crowd/": { title: "Crowd", data: { "s0#Overview": `${PROBE} ${SECOND}` } },
+        "/test/main/probe-partial/": { title: `${SECOND} notes`, data: { "s0#Details": `${PAD} ${PROBE} ${SECOND}` } },
+      });
+      expect(order, "the page whose title holds one query word is not ahead of the page whose title holds none").toEqual([
+        "/test/main/probe-partial/",
+        "/test/main/probe-crowd/",
+      ]);
+    });
+
+    test("a plural in a title holds the singular query word", async ({ page }) => {
+      // "zqxpolicies" does not start with "zqxpolicy", so without the plural
+      // rule the title holds one word of two and the crowd page, with a
+      // heading that holds both, goes first.
+      const POLICY = "zqxpolicy";
+      const order = await rankedRoutes(page, `${PROBE} ${POLICY}`, {
+        "/test/main/probe-crowd/": { title: "Crowd", data: { [`s0#${PROBE} ${POLICY}`]: `${PROBE} ${POLICY}` } },
+        "/test/main/probe-plural/": { title: `${PROBE} zqxpolicies`, data: { "s0#Details": `${PAD} ${PROBE} ${POLICY}` } },
+      });
+      expect(order[0], "the page titled with the plural of a query word is not first").toBe("/test/main/probe-plural/");
+    });
+
     test("a page past the first 100 matching sections keeps its sections", async ({ page }) => {
       // 5 pages x 30 sections = 150 matching sections ahead of the probe page,
       // more than FlexSearch's default limit of 100, in only 6 pages, so the

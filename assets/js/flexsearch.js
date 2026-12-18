@@ -26,8 +26,10 @@
 //      `params.search.flexsearch.preload = false`), in 40 ms slices.
 //   6. A 100 ms debounce and a "Loading search…" line while the index builds.
 //   7. Headings and page titles move a page up only when they hold every
-//      query word, filler words ("how", "to", "the") aside. Upstream counts
-//      headings that match any one word, and has no title tier.
+//      query word, filler words ("how", "to", "the") aside, with plurals
+//      counted as the same word. When none does, a title that holds more of
+//      the query words goes first. Upstream counts headings that match any
+//      one word, and has no title tier.
 
 // Render the search data as JSON, one file per version tree (see
 // utils/search-data-by-version.html). Unversioned routes go in
@@ -411,19 +413,33 @@
     const allTerms = encode(query);
     const contentTerms = allTerms.filter((t) => !QUERY_FILLER.has(t));
     const queryTerms = contentTerms.length ? contentTerms : allTerms;
-    const holdsAll = (text) => {
-      const words = encode(text);
-      return queryTerms.length > 0 && queryTerms.every((t) => words.some((w) => wordMatches(w, t)));
+    //
+    // Plurals count as the same word: a "Policies" title holds "policy". The
+    // rule is simple on purpose ("ies" to "y", then a final "s" that does not
+    // follow another "s"), and it applies to both sides, so a word it shortens
+    // oddly ("status" to "statu") still matches itself.
+    const singular = (w) => w.replace(/ies$/, 'y').replace(/([^s])s$/, '$1');
+    const stemTerms = queryTerms.map(singular);
+    const heldCount = (text) => {
+      const words = encode(text).map(singular);
+      return stemTerms.filter((t) => words.some((w) => wordMatches(w, t))).length;
     };
+    const holdsAll = (text) => queryTerms.length > 0 && heldCount(text) === queryTerms.length;
 
     const groups = [];
     const pageTitleMatches = {};
     const pageTitleHolds = {};
+    // How many query words the page title holds. Breaks ties when no title or
+    // heading holds the whole query: without it the order was FlexSearch's
+    // page rank alone, which put the PostgreSQL page ahead of the Policies
+    // page for "access policy" on docs.solo.io/kagent.
+    const pageTitleHeld = {};
 
     for (let i = 0; i < pageResults.length; i++) {
       const result = pageResults[i];
       pageTitleMatches[i] = 0;
-      pageTitleHolds[i] = holdsAll(result.doc.title);
+      pageTitleHeld[i] = heldCount(result.doc.title);
+      pageTitleHolds[i] = queryTerms.length > 0 && pageTitleHeld[i] === queryTerms.length;
 
       const sectionResults = sectionsByPage.get(`page_${result.id}`) || [];
       const occurred = {};
@@ -488,14 +504,18 @@
       .sort((a, b) => {
         // Current version first, then pages whose title holds the whole
         // query, then pages with more headings that hold the whole query
-        // (upstream counts headings that match any one word), then
-        // FlexSearch's page rank.
+        // (upstream counts headings that match any one word), then pages
+        // whose title holds more of the query words, then FlexSearch's page
+        // rank.
         if (a._other !== b._other) return a._other ? 1 : -1;
         if (pageTitleHolds[a._page_rk] !== pageTitleHolds[b._page_rk]) {
           return pageTitleHolds[a._page_rk] ? -1 : 1;
         }
         if (pageTitleMatches[a._page_rk] !== pageTitleMatches[b._page_rk]) {
           return pageTitleMatches[b._page_rk] - pageTitleMatches[a._page_rk];
+        }
+        if (pageTitleHeld[a._page_rk] !== pageTitleHeld[b._page_rk]) {
+          return pageTitleHeld[b._page_rk] - pageTitleHeld[a._page_rk];
         }
         return a._page_rk - b._page_rk;
       })
