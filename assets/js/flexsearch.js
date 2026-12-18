@@ -25,6 +25,11 @@
 //   5. Index built when the page goes idle (unless Data Saver is on or
 //      `params.search.flexsearch.preload = false`), in 40 ms slices.
 //   6. A 100 ms debounce and a "Loading search…" line while the index builds.
+//   7. Headings and page titles move a page up only when they hold every
+//      query word, filler words ("how", "to", "the") aside, with plurals
+//      counted as the same word. When none does, a title that holds more of
+//      the query words goes first. Upstream counts headings that match any
+//      one word, and has no title tier.
 
 // Render the search data as JSON, one file per version tree (see
 // utils/search-data-by-version.html). Unversioned routes go in
@@ -77,6 +82,35 @@
 
   const SEARCH_DEBOUNCE_MS = 100;
   const MAX_CRUMBS = 3;
+
+  // Splits text into index terms. Also splits the query in performSearch, so a
+  // heading is tested against the same words FlexSearch matched.
+  // https://github.com/TryGhost/Ghost/pull/21148
+  const regex = new RegExp(
+    `[\u{4E00}-\u{9FFF}\u{3040}-\u{309F}\u{30A0}-\u{30FF}\u{AC00}-\u{D7A3}\u{3400}-\u{4DBF}\u{20000}-\u{2A6DF}\u{2A700}-\u{2B73F}\u{2B740}-\u{2B81F}\u{2B820}-\u{2CEAF}\u{2CEB0}-\u{2EBEF}\u{30000}-\u{3134F}\u{31350}-\u{323AF}\u{2EBF0}-\u{2EE5F}\u{F900}-\u{FAFF}\u{2F800}-\u{2FA1F}]|[0-9A-Za-zа-яÀ-ſЀ-ӿ؀-ۿঀ-৿Ḁ-ỿ֐-׿]+`,
+    'mug'
+  );
+  const encode = (str) => { return ('' + str).toLowerCase().match(regex) ?? []; };
+
+  const tokenize = '{{- site.Params.search.flexsearch.tokenize | default  "forward" -}}';
+  // Whether an indexed word matches a query word the way the tokenizer above
+  // indexed it: a prefix for `forward`, a prefix or suffix for `reverse` and
+  // `bidirectional`, any part for `full`, and the whole word otherwise
+  // (FlexSearch 0.8 treats `strict`, `exact`, `default` and unknown values alike).
+  const wordMatches = {
+    forward: (w, t) => w.startsWith(t),
+    reverse: (w, t) => w.startsWith(t) || w.endsWith(t),
+    bidirectional: (w, t) => w.startsWith(t) || w.endsWith(t),
+    full: (w, t) => w.includes(t)
+  }[tokenize] || ((w, t) => w === t);
+
+  // Words left out of a query when testing headings and titles (holdsAll in
+  // performSearch). FlexSearch itself still searches them. Without this list
+  // a question such as "how do I create an agent" matched no heading at all,
+  // because no heading holds "how", "do" and "i".
+  const QUERY_FILLER = new Set(
+    'a an and are as at be by can do does for from how i in into is it my of on or the to use using what when where which why with you your'.split(' ')
+  );
 
   let pageIndex;
   let sectionIndex;
@@ -173,15 +207,6 @@
   }
 
   async function buildIndex() {
-    const tokenize = '{{- site.Params.search.flexsearch.tokenize | default  "forward" -}}';
-
-    // https://github.com/TryGhost/Ghost/pull/21148
-    const regex = new RegExp(
-      `[\u{4E00}-\u{9FFF}\u{3040}-\u{309F}\u{30A0}-\u{30FF}\u{AC00}-\u{D7A3}\u{3400}-\u{4DBF}\u{20000}-\u{2A6DF}\u{2A700}-\u{2B73F}\u{2B740}-\u{2B81F}\u{2B820}-\u{2CEAF}\u{2CEB0}-\u{2EBEF}\u{30000}-\u{3134F}\u{31350}-\u{323AF}\u{2EBF0}-\u{2EE5F}\u{F900}-\u{FAFF}\u{2F800}-\u{2FA1F}]|[0-9A-Za-zа-яÀ-ſЀ-ӿ؀-ۿঀ-৿Ḁ-ỿ֐-׿]+`,
-      'mug'
-    );
-    const encode = (str) => { return ('' + str).toLowerCase().match(regex) ?? []; };
-
     pageIndex = new FlexSearch.Document({
       tokenize,
       encode,
@@ -378,12 +403,43 @@
       sectionsByPage.get(key).push(hit);
     }
 
+    // A heading or page title counts toward the order below only when it holds
+    // EVERY query word, filler words aside, matched as the tokenizer matches
+    // them (wordMatches). The section search runs with `suggest`, so its hits
+    // include headings that match ONE word. Counting those let a page with four
+    // "Agent Substrate" headings outrank the Agent Builder page, FlexSearch's
+    // top hit, for "agent builder" on docs.solo.io/kagent. A query of only
+    // filler words keeps them all.
+    const allTerms = encode(query);
+    const contentTerms = allTerms.filter((t) => !QUERY_FILLER.has(t));
+    const queryTerms = contentTerms.length ? contentTerms : allTerms;
+    //
+    // Plurals count as the same word: a "Policies" title holds "policy". The
+    // rule is simple on purpose ("ies" to "y", then a final "s" that does not
+    // follow another "s"), and it applies to both sides, so a word it shortens
+    // oddly ("status" to "statu") still matches itself.
+    const singular = (w) => w.replace(/ies$/, 'y').replace(/([^s])s$/, '$1');
+    const stemTerms = queryTerms.map(singular);
+    const heldCount = (text) => {
+      const words = encode(text).map(singular);
+      return stemTerms.filter((t) => words.some((w) => wordMatches(w, t))).length;
+    };
+    const holdsAll = (text) => queryTerms.length > 0 && heldCount(text) === queryTerms.length;
+
     const groups = [];
     const pageTitleMatches = {};
+    const pageTitleHolds = {};
+    // How many query words the page title holds. Breaks ties when no title or
+    // heading holds the whole query: without it the order was FlexSearch's
+    // page rank alone, which put the PostgreSQL page ahead of the Policies
+    // page for "access policy" on docs.solo.io/kagent.
+    const pageTitleHeld = {};
 
     for (let i = 0; i < pageResults.length; i++) {
       const result = pageResults[i];
       pageTitleMatches[i] = 0;
+      pageTitleHeld[i] = heldCount(result.doc.title);
+      pageTitleHolds[i] = queryTerms.length > 0 && pageTitleHeld[i] === queryTerms.length;
 
       const sectionResults = sectionsByPage.get(`page_${result.id}`) || [];
       const occurred = {};
@@ -414,7 +470,13 @@
       const nResults = Math.min(sectionResults.length, maxSectionResults);
       for (let j = 0; j < nResults; j++) {
         const { doc } = sectionResults[j];
-        if (doc.display !== undefined) pageTitleMatches[i]++;
+        // Count a heading only when it is among the page's first
+        // `maxSectionResults` hits, as upstream does, and holds the whole
+        // query. Only a heading's own entry has `display`; its paragraphs
+        // are indexed without it. Counting past the first hits moved pages
+        // with many matching headings far down the page above FlexSearch's
+        // top results for one-word queries ("cors", "tls" on agentgateway).
+        if (doc.display !== undefined && holdsAll(doc.title)) pageTitleMatches[i]++;
         const { url, title } = doc;
         const content = doc.display || doc.content;
 
@@ -440,11 +502,20 @@
     let optionId = 0;
     return shown
       .sort((a, b) => {
-        // Current version first, then upstream's order: pages whose headings
-        // matched the query, then FlexSearch's page rank.
+        // Current version first, then pages whose title holds the whole
+        // query, then pages with more headings that hold the whole query
+        // (upstream counts headings that match any one word), then pages
+        // whose title holds more of the query words, then FlexSearch's page
+        // rank.
         if (a._other !== b._other) return a._other ? 1 : -1;
+        if (pageTitleHolds[a._page_rk] !== pageTitleHolds[b._page_rk]) {
+          return pageTitleHolds[a._page_rk] ? -1 : 1;
+        }
         if (pageTitleMatches[a._page_rk] !== pageTitleMatches[b._page_rk]) {
           return pageTitleMatches[b._page_rk] - pageTitleMatches[a._page_rk];
+        }
+        if (pageTitleHeld[a._page_rk] !== pageTitleHeld[b._page_rk]) {
+          return pageTitleHeld[b._page_rk] - pageTitleHeld[a._page_rk];
         }
         return a._page_rk - b._page_rk;
       })
