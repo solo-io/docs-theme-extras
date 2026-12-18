@@ -451,22 +451,16 @@
         matches: []
       };
 
-      // Headings that hold the query, each once, up to the number of rows the
-      // reader sees (`maxSectionResults`), so a long reference page does not
-      // win on headings past the ones listed. The page's own top section
-      // (a URL with no `#`) is titled with the page title, which
-      // pageTitleHolds already counts.
-      const counted = {};
-      for (const { doc } of sectionResults) {
-        if (pageTitleMatches[i] >= maxSectionResults) break;
-        if (counted[doc.url] || !doc.url.includes('#')) continue;
-        counted[doc.url] = true;
-        if (holdsAll(doc.title)) pageTitleMatches[i]++;
-      }
-
       const nResults = Math.min(sectionResults.length, maxSectionResults);
       for (let j = 0; j < nResults; j++) {
         const { doc } = sectionResults[j];
+        // Count a heading only when it is among the page's first
+        // `maxSectionResults` hits, as upstream does, and holds the whole
+        // query. Only a heading's own entry has `display`; its paragraphs
+        // are indexed without it. Counting past the first hits moved pages
+        // with many matching headings far down the page above FlexSearch's
+        // top results for one-word queries ("cors", "tls" on agentgateway).
+        if (doc.display !== undefined && holdsAll(doc.title)) pageTitleMatches[i]++;
         const { url, title } = doc;
         const content = doc.display || doc.content;
 
