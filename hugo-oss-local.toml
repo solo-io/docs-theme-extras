@@ -326,6 +326,19 @@ pageContextMode = "siteParams"
   product = "test"
   productName = "Docs framework test fixture"
 
+# Substring version. Its linkVersion "v12" contains the linkVersion of the v1
+# entry. version.html used to match a page's URL segment against each entry with
+# a substring test, so a /v12/ page also matched v1, and a gate that failed for
+# v12 was retried against v1. That is the production shape of kagent's 1.0.x
+# tree, whose segment contains "0.x". Hidden like v8, so no dropdown, card or
+# search assertion changes. Asserted by tests/version-linkversion-substring.spec.ts.
+[[params.versions]]
+  version = "v12"
+  dropdown = "   "
+  linkVersion = "v12"
+  product = "test"
+  productName = "Docs framework test fixture"
+
 # Section REGISTRY. A section exists because it is a key here; an empty table is
 # the normal way to declare one, and it is what utils/section-segment.html uses
 # to recognize a section segment in a URL. Under the tagged-versions model

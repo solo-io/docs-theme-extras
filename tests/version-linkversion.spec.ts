@@ -31,9 +31,11 @@ const IS_FIXTURE_TARGET = target.name.startsWith("docs-theme-extras-fixture");
 // versioned assets under the CANONICAL `assets/<product>/<version>/` path, which
 // is how assemble-assets.py names its mount targets, NOT under the URL slug.
 //
-// The names are chosen so `v4` is a strict SUBSTRING of `v4-link`, because
-// version.html matches with `in $condition .linkVersion` — a substring test, not
-// an equality test. A slug collision would surface here.
+// The names are chosen so `v4` is a strict SUBSTRING of `v4-link`. version.html
+// used to match with `in $condition .linkVersion`, a substring test, and now
+// matches with `eq`. The pair keeps guarding against a return to substring
+// matching. tests/version-linkversion-substring.spec.ts covers the case where a
+// different entry's linkVersion is a substring of the page's segment.
 //
 // Every marker below is asserted in BOTH directions (include renders / exclude
 // suppresses). A gate that silently emits nothing looks identical to a gate that
