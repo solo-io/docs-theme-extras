@@ -877,7 +877,7 @@
     {{- range .items -}}
       {{- $item := . -}}
       {{- $page := $root -}}
-      {{- if ne $item.page "." -}}{{- $page = site.GetPage (printf "%s/%s" $root.Path $item.page) -}}{{- end -}}
+      {{- if ne $item.page "." -}}{{- $page = site.GetPage (path.Join $root.Path $item.page) -}}{{- end -}}
       {{- if not $page -}}
         {{- warnf "sidebar: page %q not found under %s" $item.page $root.Path -}}
         {{- continue -}}
@@ -896,7 +896,7 @@
                entry hides, which another entry lists instead. */ -}}
         {{- $viaHidden := $current.Params.sidebarHidden -}}
         {{- range $item.hide -}}
-          {{- with site.GetPage (printf "%s/%s" $root.Path .) -}}
+          {{- with site.GetPage (path.Join $root.Path .) -}}
             {{- if strings.HasPrefix $current.RelPermalink .RelPermalink -}}{{- $viaHidden = true -}}{{- end -}}
           {{- end -}}
         {{- end -}}
@@ -913,7 +913,7 @@
         {{- $entries := slice . -}}
         {{- if .anchor -}}{{- $entries = .items | default slice -}}{{- end -}}
         {{- range $entries -}}
-          {{- with site.GetPage (printf "%s/%s" $root.Path .page) -}}
+          {{- with site.GetPage (path.Join $root.Path .page) -}}
             {{- if or (eq .RelPermalink $current.RelPermalink) ($current.IsDescendant .) -}}{{- $isExpanded = true -}}{{- end -}}
           {{- end -}}
         {{- end -}}
@@ -921,7 +921,7 @@
 
       {{- $hide := slice -}}
       {{- range $item.hide -}}
-        {{- with site.GetPage (printf "%s/%s" $root.Path .) -}}{{- $hide = $hide | append .RelPermalink -}}{{- end -}}
+        {{- with site.GetPage (path.Join $root.Path .) -}}{{- $hide = $hide | append .RelPermalink -}}{{- end -}}
       {{- end -}}
       {{- $hasChildren := gt (len ($item.items | default slice)) 0 -}}
       {{- if and $item.tree (not $hasChildren) -}}
