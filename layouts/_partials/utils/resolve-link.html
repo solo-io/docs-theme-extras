@@ -76,7 +76,9 @@
        places want an answer and they must not drift: both $versionRoot
        derivations strip $baseURLPath (so $versionRoot is baseURL-RELATIVE by
        the time the assembly runs), the assembly re-supplies it, and the
-       assembly's else branch prefixes $origin. $baseURLPath used to be a local
+       assembly's else branch prefixes $origin. utils/alias-map.html needs it
+       too and is handed this $baseURLPath rather than splitting baseURL
+       again. $baseURLPath used to be a local
        variable inside one of those derivations, which is exactly how the
        version-less branch below came to skip the strip.
 
@@ -348,8 +350,22 @@
        kagent and kgateway pages by paths the hub has moved.
 
        Strictly a fallback: a path that names a real page is never touched,
-       even if some other page also claims it as an alias, and an alias
-       claimed by two pages is left alone (alias-map.html warns about it).
+       even if some other page also claims it as an alias (alias-map.html
+       warns about that collision on every build, because Hugo writes the page
+       and the stub to the same file and either can win). An alias claimed by two pages is left alone,
+       and warns here, only when a link lands on it.
+
+       Only the `link` and `link-hextra` shortcodes come through this file. A
+       plain Markdown link (`[x](/old/path/#a)`) goes through
+       _markup/render-link.html, which does no page lookup at all, so it still
+       lands on the stub.
+
+       Opt-in report: with params.themeExtras.warnAliasLinks = true, every
+       retargeted link logs a warning that names the calling page, the old
+       path, and the new one, so a site can find and fix old-path links at
+       their source. Off by default, because consumers fail CI on any WARN and
+       rebased content links to old paths by design.
+
        The table is built once per site and language (see alias-map.html), so
        each link pays one map lookup. */ -}}
 {{- $relTail := "" -}}
@@ -359,10 +375,22 @@
   {{- $relPath = strings.TrimSuffix $relTail $rel -}}
 {{- end -}}
 {{- $relKey := $relPath | replaceRE `/{2,}` "/" | strings.TrimSuffix "/" -}}
-{{- $aliasMap := partialCached "utils/alias-map.html" .Site .Site.LanguagePrefix -}}
+{{- $aliasMap := partialCached "utils/alias-map.html" (dict "site" .Site "baseURLPath" $baseURLPath) .Site.LanguagePrefix -}}
 {{- if not (index $aliasMap.pages $relKey) -}}
+  {{- $caller := "" -}}
+  {{- with .Page -}}{{- $caller = .RelPermalink -}}{{- end -}}
   {{- with index $aliasMap.aliases $relKey -}}
-    {{- $rel = printf "%s%s" . $relTail -}}
+    {{- $target := . -}}
+    {{- $rel = printf "%s%s" $target $relTail -}}
+    {{- with site.Params.themeExtras -}}
+      {{- if eq .warnAliasLinks true -}}
+        {{- warnidf "docs-theme-extras-alias-link" "docs-theme-extras: %s links to %s/, an alias of %s; link to the new path." $caller $relKey $target -}}
+      {{- end -}}
+    {{- end -}}
+  {{- else -}}
+    {{- with index $aliasMap.ambiguous $relKey -}}
+      {{- warnidf "docs-theme-extras-alias-ambiguous" "docs-theme-extras: %s links to %s/, an alias claimed by %s. The link is left unchanged and lands on a redirect stub; keep the alias on one page only." $caller $relKey (delimit . " and ") -}}
+    {{- end -}}
   {{- end -}}
 {{- end -}}
 {{- if or (eq .Site.BaseURL "/") (in .Site.BaseURL "localhost") -}}

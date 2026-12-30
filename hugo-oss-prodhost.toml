@@ -24,3 +24,7 @@ publishDir = "public-oss-prodhost/test"
 [params]
   [params.themeExtras]
     prodHost = "https://docs.example.com"
+    # Opt-in report of links retargeted through an alias (utils/resolve-link.html).
+    # On here, and only here, so tests/link-hextra-shapes.spec.ts can assert the
+    # report in .build-oss-prodhost.log while every other build stays quiet.
+    warnAliasLinks = true

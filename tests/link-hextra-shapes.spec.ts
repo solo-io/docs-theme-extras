@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import { TEST_PRODUCT_ROOT, readFixture } from "./helpers/fixture";
+import { target } from "./helpers/target";
 
 // What `path` may contain, and what each shape emits.
 //
@@ -52,7 +53,8 @@ test.describe("link-hextra path shapes", () => {
       "SHAPE_CANONICAL", "SHAPE_NO_TRAILING", "SHAPE_NESTED",
       "SHAPE_FRAGMENT", "SHAPE_FRAGMENT_BARE", "SHAPE_EXPLICIT_V1",
       "SHAPE_NO_LEADING", "SHAPE_DOUBLE_SLASH",
-      "SHAPE_ALIAS_ABS", "SHAPE_ALIAS_REL", "SHAPE_ALIAS_QUERY", "SHAPE_ALIAS_NONE",
+      "SHAPE_ALIAS_ABS", "SHAPE_ALIAS_REL", "SHAPE_ALIAS_QUERY", "SHAPE_ALIAS_SECTION",
+      "SHAPE_ALIAS_NONE", "SHAPE_ALIAS_REAL", "SHAPE_ALIAS_DISPUTED",
     ]) {
       expect(hrefFor(h, m), `${m} produced no href — the page or the marker moved`).not.toBeNull();
     }
@@ -134,14 +136,84 @@ test.describe("link-hextra path shapes", () => {
     );
   });
 
+  test("a relative alias on a section page resolves against the section's parent", () => {
+    expect(hrefFor(html(), "SHAPE_ALIAS_SECTION")).toBe("/test/v2/nested/#an-anchor");
+  });
+
+  // The fallback's safety claim: a real page's path is never retargeted, even
+  // when another page also lists that path in `aliases:`. Hugo then writes the
+  // page and the stub to the same file, and either can win (it varies from
+  // build to build, so nothing here reads that file). That is a content bug
+  // the build warns about, not something the resolver should paper over.
+  test("a real page's path is left as written, even when another page claims it", () => {
+    expect(hrefFor(html(), "SHAPE_ALIAS_REAL")).toBe("/test/v2/alias-second/#an-anchor");
+  });
+
+  test("an alias that two pages claim is left as written", () => {
+    expect(hrefFor(html(), "SHAPE_ALIAS_DISPUTED")).toBe(
+      "/test/v2/alias-old/disputed/#an-anchor",
+    );
+  });
+
   // The fixture's alias stubs must exist where the resolver thinks they do, or
   // the tests above could pass against keys Hugo never publishes.
   test("Hugo published the alias stubs at the paths the resolver indexed", () => {
-    for (const p of ["v2/alias-old/moved-abs", "v2/alias-old-rel"]) {
+    for (const [p, to] of [
+      ["v2/alias-old/moved-abs", "/test/v2/alias-target/"],
+      ["v2/alias-old-rel", "/test/v2/alias-target/"],
+      ["v2/nested-old", "/test/v2/nested/"],
+    ]) {
       const f = path.join(TEST_PRODUCT_ROOT, p, "index.html");
       expect(fs.existsSync(f), `${f} missing`).toBe(true);
-      expect(readFixture(f)).toContain("/test/v2/alias-target/");
+      expect(readFixture(f)).toContain(to);
     }
+  });
+
+});
+
+// Warnings from the alias fallback, read from the build logs. The fixture
+// allowlists the two deliberate ones in [allowlists].hugoWarnings, so
+// hugo-warnings.spec.ts stays green; these tests make sure they still fire.
+test.describe("alias fallback warnings", () => {
+  test.skip(!IS_FIXTURE_TARGET, "fixture-only page");
+  const log = () => {
+    const f = target.buildLog;
+    test.skip(!f || !fs.existsSync(f), "no build log");
+    return fs.readFileSync(f!, "utf8");
+  };
+
+  test("an alias that is a real page's URL warns on every build", () => {
+    expect(log()).toMatch(
+      /WARN .*\/test\/v2\/alias-target\/ lists alias "\/v2\/alias-second", which is the URL of the page at \/test\/v2\/alias-second\//,
+    );
+  });
+
+  test("a link to an alias that two pages claim warns, naming both", () => {
+    expect(log()).toMatch(
+      /WARN .*\/test\/v2\/link-hextra-shapes\/ links to \/test\/v2\/alias-old\/disputed\/, an alias claimed by \/test\/v2\/alias-(target|second)\/ and \/test\/v2\/alias-(target|second)\//,
+    );
+  });
+
+  test("retargeted links are not reported unless the site opts in", () => {
+    expect(log()).not.toContain("docs-theme-extras-alias-link");
+  });
+
+  // hugo-oss-prodhost.toml sets params.themeExtras.warnAliasLinks = true. It is
+  // built by `make test-oss` only, so the enterprise run skips this.
+  test("with warnAliasLinks on, each retargeted link is reported", () => {
+    const f = path.join(__dirname, "..", ".build-oss-prodhost.log");
+    test.skip(!fs.existsSync(f), "prodhost overlay not built");
+    const prod = fs.readFileSync(f, "utf8");
+    for (const [from, to] of [
+      ["/test/v2/alias-old/moved-abs/", "/test/v2/alias-target/"],
+      ["/test/v2/alias-old-rel/", "/test/v2/alias-target/"],
+      ["/test/v2/nested-old/", "/test/v2/nested/"],
+    ]) {
+      expect(prod).toContain(
+        `/test/v2/link-hextra-shapes/ links to ${from}, an alias of ${to}; link to the new path.`,
+      );
+    }
+    expect(prod).not.toContain("links to /test/v2/alias-second/,");
   });
 });
 

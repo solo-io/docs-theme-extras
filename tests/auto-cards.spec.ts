@@ -133,6 +133,14 @@ const V2_ONLY_TOPICS = [
     title: "Alias target",
     descriptionContains: "old paths survive as aliases",
   },
+  // alias-second is the real page that alias-target also claims as an alias,
+  // and the second claimer of a disputed alias (SHAPE_ALIAS_REAL and
+  // SHAPE_ALIAS_DISPUTED). Listed for the same reason as alias-target.
+  {
+    slug: "alias-second",
+    title: "Alias second claimer",
+    descriptionContains: "another page claims as an alias",
+  },
 ];
 
 // removed-feature is a v1-ONLY page: it is the fixture's only page with no

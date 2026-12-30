@@ -4,6 +4,11 @@ weight: 95
 description: >-
   An ordinary content directory that happens to share a name with a registered
   section, sitting BELOW a version. It must not be mistaken for a section.
+# A relative alias on a SECTION page, for the SHAPE_ALIAS_SECTION marker in
+# link-hextra-shapes.md. Hugo resolves it against the section's parent, so it
+# claims /test/v2/nested-old/.
+aliases:
+  - nested-old/
 ---
 
 `nested` is a registered section (`[params.sections.nested]`) whose real trees

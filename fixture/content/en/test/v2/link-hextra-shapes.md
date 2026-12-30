@@ -76,6 +76,19 @@ Through the `link` shortcode, with a query and a fragment:
 
 - [SHAPE_ALIAS_QUERY]({{< link path="/alias-old/moved-abs/?x=1#an-anchor" version="v2" >}})
 
+Relative alias on a section page (`nested/_index.md` claims `nested-old/`):
+
+- [SHAPE_ALIAS_SECTION]({{< link-hextra path="nested-old/#an-anchor" version="v2" >}})
+
 An old path that names no page and no alias is left as written:
 
 - [SHAPE_ALIAS_NONE]({{< link-hextra path="/alias-old/nothing-here/#an-anchor" version="v2" >}})
+
+A real page's path is never retargeted, even though `alias-target.md` also
+claims it as an alias:
+
+- [SHAPE_ALIAS_REAL]({{< link-hextra path="/alias-second/#an-anchor" version="v2" >}})
+
+An alias that two pages claim is left as written, and the build warns:
+
+- [SHAPE_ALIAS_DISPUTED]({{< link-hextra path="/alias-old/disputed/#an-anchor" version="v2" >}})
