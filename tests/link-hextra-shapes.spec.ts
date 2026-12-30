@@ -52,6 +52,7 @@ test.describe("link-hextra path shapes", () => {
       "SHAPE_CANONICAL", "SHAPE_NO_TRAILING", "SHAPE_NESTED",
       "SHAPE_FRAGMENT", "SHAPE_FRAGMENT_BARE", "SHAPE_EXPLICIT_V1",
       "SHAPE_NO_LEADING", "SHAPE_DOUBLE_SLASH",
+      "SHAPE_ALIAS_ABS", "SHAPE_ALIAS_REL", "SHAPE_ALIAS_QUERY", "SHAPE_ALIAS_NONE",
     ]) {
       expect(hrefFor(h, m), `${m} produced no href — the page or the marker moved`).not.toBeNull();
     }
@@ -105,6 +106,42 @@ test.describe("link-hextra path shapes", () => {
 
   test("a doubled slash is collapsed", () => {
     expect(hrefFor(html(), "SHAPE_DOUBLE_SLASH")).toBe("/test/v2/everything/");
+  });
+
+  // Alias fallback (utils/alias-map.html). A path that is not a real page but
+  // is claimed by a moved page's `aliases:` is retargeted to that page. The old
+  // URL is only a meta-refresh stub with no heading IDs, so leaving the link
+  // alone breaks the anchor: Lychee reports "Cannot find fragment", and a
+  // browser drops the fragment on the refresh. Found on the docs hub, where
+  // rebased OSS content links to moved kagent and kgateway pages.
+  test("an absolute alias is retargeted to the moved page, keeping the fragment", () => {
+    expect(hrefFor(html(), "SHAPE_ALIAS_ABS")).toBe("/test/v2/alias-target/#an-anchor");
+  });
+
+  test("a relative alias resolves against the moved page's directory", () => {
+    expect(hrefFor(html(), "SHAPE_ALIAS_REL")).toBe("/test/v2/alias-target/#an-anchor");
+  });
+
+  test("the link shortcode gets the same fallback and keeps the query", () => {
+    expect(hrefFor(html(), "SHAPE_ALIAS_QUERY")).toBe(
+      "/test/v2/alias-target/?x=1#an-anchor",
+    );
+  });
+
+  test("a path that is neither a page nor an alias is left as written", () => {
+    expect(hrefFor(html(), "SHAPE_ALIAS_NONE")).toBe(
+      "/test/v2/alias-old/nothing-here/#an-anchor",
+    );
+  });
+
+  // The fixture's alias stubs must exist where the resolver thinks they do, or
+  // the tests above could pass against keys Hugo never publishes.
+  test("Hugo published the alias stubs at the paths the resolver indexed", () => {
+    for (const p of ["v2/alias-old/moved-abs", "v2/alias-old-rel"]) {
+      const f = path.join(TEST_PRODUCT_ROOT, p, "index.html");
+      expect(fs.existsSync(f), `${f} missing`).toBe(true);
+      expect(readFixture(f)).toContain("/test/v2/alias-target/");
+    }
   });
 });
 

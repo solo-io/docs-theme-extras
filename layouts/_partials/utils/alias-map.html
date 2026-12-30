@@ -1,0 +1,80 @@
+{{- /* alias-map.html — one lookup table, per site and language, from every URL
+       path a page claims through `aliases:` front matter to that page's
+       RelPermalink. Consumed by utils/resolve-link.html as a FALLBACK: when a
+       `link` / `link-hextra` path does not land on a real page but does land on
+       an alias, the link is retargeted to the page that owns the alias.
+
+       WHY. A moved page keeps its old URL alive with an alias, which Hugo
+       publishes as a meta-refresh stub. The stub has none of the page's heading
+       IDs, so `path="old/page#anchor"` passes a 200 check, fails Lychee's
+       fragment check ("Cannot find fragment"), and drops the anchor in a
+       browser, which does not carry a fragment across a meta refresh. Rebased
+       OSS content hits this constantly: the docs hub moves pages that the OSS
+       source still links to by their old path. Measured on the hub: kagent
+       (tutorials/build-and-configure/your-first-agent → get-started/…) and
+       kgateway (transformations/templating-language → transformations/simple/…).
+
+       CALL THROUGH partialCached, with `site` as the context and the language
+       prefix as the variant:
+         partialCached "utils/alias-map.html" site site.LanguagePrefix
+       It walks site.Pages once, so the cost is one pass per site and language
+       per build, then a map lookup per link. Uncached it would be one full walk
+       per link, which on the hub is millions of iterations.
+
+       KEYS are URL paths in RelPermalink form (they include the baseURL path
+       and the language prefix) with no trailing slash, so resolve-link.html can
+       look up its own assembled path directly. Aliases are normalized the way
+       Hugo publishes them:
+         - absolute ("/latest/old/"): relative to the site root, i.e. the
+           baseURL path, so "/kagent" + "/latest/old". Registered with and
+           without the language prefix, because a non-default language's stub
+           can live under either depending on the site's language setup.
+         - relative ("../old/"): resolved against the page's own directory,
+           which is the parent of its RelPermalink. A page at
+           /kgateway/2.3.x/a/simple/tl/ with alias "../tl/" claims
+           /kgateway/2.3.x/a/tl.
+
+       RETURNS dict "pages" (key → true for every real page) and "aliases"
+       (key → owning page's RelPermalink). A key claimed by TWO different pages
+       is ambiguous: it is dropped from "aliases" and a warning is logged once,
+       so the resolver leaves those links as written rather than guessing.
+
+       LIMITATION: pages with `build.list: never` are not in site.Pages, so
+       their aliases are not indexed. */ -}}
+{{- $s := newScratch -}}
+{{- $baseURLPath := replaceRE `^(https?:)?//[^/]*` "" .BaseURL | strings.TrimSuffix "/" | replaceRE `^/+` "/" -}}
+{{- $lang := .LanguagePrefix -}}
+{{- range .Pages -}}
+  {{- $rp := .RelPermalink -}}
+  {{- if $rp -}}
+    {{- $self := strings.TrimSuffix "/" $rp -}}
+    {{- $s.SetInMap "pages" $self true -}}
+    {{- range .Aliases -}}
+      {{- $keys := slice -}}
+      {{- if hasPrefix . "/" -}}
+        {{- $keys = $keys | append (path.Join "/" $baseURLPath $lang .) -}}
+        {{- if $lang -}}
+          {{- $keys = $keys | append (path.Join "/" $baseURLPath .) -}}
+        {{- end -}}
+      {{- else -}}
+        {{- $keys = $keys | append (path.Join (path.Dir $self) .) -}}
+      {{- end -}}
+      {{- range $keys -}}
+        {{- $k := strings.TrimSuffix "/" . -}}
+        {{- $prev := index ($s.Get "aliases" | default dict) $k -}}
+        {{- if and $prev (ne $prev $rp) -}}
+          {{- if not (index ($s.Get "ambiguous" | default dict) $k) -}}
+            {{- warnf "alias-map: alias %q is claimed by both %s and %s; links to it are left unchanged" $k $prev $rp -}}
+          {{- end -}}
+          {{- $s.SetInMap "ambiguous" $k true -}}
+        {{- else -}}
+          {{- $s.SetInMap "aliases" $k $rp -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- range $k, $_ := $s.Get "ambiguous" | default dict -}}
+  {{- $s.DeleteInMap "aliases" $k -}}
+{{- end -}}
+{{- return dict "pages" ($s.Get "pages" | default dict) "aliases" ($s.Get "aliases" | default dict) -}}

@@ -25,6 +25,14 @@ deliberately, one PR at a time. Never use floating refs in production hugo confi
 ---
 
 
+## [Unreleased]
+
+Minor: links to a moved page resolve to the page's new URL. No site needs config or content edits, but rendered links change on any page that links to a path that only exists as an alias.
+
+### Fixed
+
+- **`link` and `link-hextra` resolve a path through `aliases` when no page lives at that path.** When a consumer moves a page and keeps the old path in the page's `aliases`, links to the old path, often from content rebased from an OSS site that still uses the old layout, pointed at Hugo's alias stub. The stub is a bare meta refresh with no heading IDs, so the link checker reported every `#fragment` on it as missing and browsers dropped the fragment on the refresh. Examples in production: the "Create a harness" link on [kagent declarative agents](https://docs.solo.io/kagent/latest/features/agents/declarative-agents/) points at `tutorials/build-and-configure/your-first-agent#...`, and the custom Inja functions link on [kgateway 2.5.x transformation engines](https://docs.solo.io/kgateway/2.5.x/traffic-management/transformations/engines/) points at `transformations/templating-language/#custom-inja-functions`, both alias stubs. The new `utils/alias-map.html` partial indexes every page URL and alias once per site and language (`partialCached`), and `utils/resolve-link.html` changes a link only when its path is not a real page and exactly one page claims it as an alias, keeping the query and fragment. Absolute aliases match against the site root, and relative aliases resolve against the page's parent folder, as Hugo writes the stubs. An alias that two pages claim leaves the link unchanged and logs a warning. Verified with new fixture tests (absolute alias, relative alias, query plus fragment, and a path that is neither), byte-identical output for the existing fixture configs, and docs hub builds where all 9 kagent anchor warnings and the kgateway 2.2.x to 2.5.x `#custom-inja-functions` warnings resolve to the moved pages with no measurable build time change.
+
 ## [0.9.2] — 2026-12-18
 
 Patch: version gates match the page's own version exactly. No site needs config or content edits. Pages render the same on every current consumer, and kagent can drop its local copy of `version.html` after it bumps to this release.

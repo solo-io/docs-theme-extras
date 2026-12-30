@@ -124,6 +124,15 @@ const V2_ONLY_TOPICS = [
     title: "Glossary term",
     descriptionContains: "gloss shortcode",
   },
+  // alias-target is the moved page behind the SHAPE_ALIAS_* markers in
+  // link-hextra-shapes.md (tests/link-hextra-shapes.spec.ts). It has to be a
+  // LISTED page, because utils/alias-map.html indexes site.Pages, which leaves
+  // out `build.list: never` pages. So it also gets a section card.
+  {
+    slug: "alias-target",
+    title: "Alias target",
+    descriptionContains: "old paths survive as aliases",
+  },
 ];
 
 // removed-feature is a v1-ONLY page: it is the fixture's only page with no

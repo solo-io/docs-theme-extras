@@ -339,6 +339,32 @@
        For a "/" or bare-host baseURL $baseURLPath is "" and the emitted URL is
        byte-identical to what this file emitted before either fix. */ -}}
 {{- $rel := printf "%s%s/%s%s" $baseURLPath $versionRoot $ver $path -}}
+{{- /* Alias fallback. If $rel does not name a real page but does name a URL
+       that some page claims in its `aliases:` front matter, retarget to that
+       page, keeping the ?query and #fragment. Without this, a link to a moved
+       page's OLD path lands on Hugo's meta-refresh alias stub, which carries
+       no heading IDs (Lychee: "Cannot find fragment") and drops the fragment
+       in a browser. Seen on the docs hub, where rebased OSS content links to
+       kagent and kgateway pages by paths the hub has moved.
+
+       Strictly a fallback: a path that names a real page is never touched,
+       even if some other page also claims it as an alias, and an alias
+       claimed by two pages is left alone (alias-map.html warns about it).
+       The table is built once per site and language (see alias-map.html), so
+       each link pays one map lookup. */ -}}
+{{- $relTail := "" -}}
+{{- $relPath := $rel -}}
+{{- with findRE `[?#].*$` $rel 1 -}}
+  {{- $relTail = index . 0 -}}
+  {{- $relPath = strings.TrimSuffix $relTail $rel -}}
+{{- end -}}
+{{- $relKey := $relPath | replaceRE `/{2,}` "/" | strings.TrimSuffix "/" -}}
+{{- $aliasMap := partialCached "utils/alias-map.html" .Site .Site.LanguagePrefix -}}
+{{- if not (index $aliasMap.pages $relKey) -}}
+  {{- with index $aliasMap.aliases $relKey -}}
+    {{- $rel = printf "%s%s" . $relTail -}}
+  {{- end -}}
+{{- end -}}
 {{- if or (eq .Site.BaseURL "/") (in .Site.BaseURL "localhost") -}}
 {{- $finalURL = $rel -}}
 {{- else -}}
