@@ -70,6 +70,12 @@ Value for the `twitter:site` meta tag, for example `@soloio_inc`. Omitted from t
 
 Read in [`layouts/_partials/twitter_cards.html`](https://github.com/solo-io/docs-theme-extras/blob/main/layouts/_partials/twitter_cards.html).
 
+## `themeExtras.warnAliasLinks`
+
+Set to `true` to log a warning for every `link` or `link-hextra` call whose path is an alias of a moved page and was changed to point at that page. Use it to find old-path links to fix at their source. Off by default, because rebased content links to old paths on purpose.
+
+Read in [`layouts/_partials/utils/resolve-link.html`](https://github.com/solo-io/docs-theme-extras/blob/main/layouts/_partials/utils/resolve-link.html).
+
 ## `themeExtras.warnMissingDescription`
 
 Set to `false` to silence the per-page warning for a page with no front-matter `description`. Leave it on: without a description, the description meta tag, OpenGraph, Twitter card and JSON-LD all fall back to the raw page summary. Treat any opt-out as temporary, held only while a backlog of missing descriptions is worked through.

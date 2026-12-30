@@ -1,0 +1,113 @@
+{{- /* alias-map.html — one lookup table, per site and language, from every URL
+       path a page claims through `aliases:` front matter to that page's
+       RelPermalink. Consumed by utils/resolve-link.html as a FALLBACK: when a
+       `link` / `link-hextra` path does not land on a real page but does land on
+       an alias, the link is retargeted to the page that owns the alias.
+
+       WHY. A moved page keeps its old URL alive with an alias, which Hugo
+       publishes as a meta-refresh stub. The stub has none of the page's heading
+       IDs, so `path="old/page#anchor"` passes a 200 check, fails Lychee's
+       fragment check ("Cannot find fragment"), and drops the anchor in a
+       browser, which does not carry a fragment across a meta refresh. Rebased
+       OSS content hits this constantly: the docs hub moves pages that the OSS
+       source still links to by their old path. Measured on the hub: kagent
+       (tutorials/build-and-configure/your-first-agent → get-started/…) and
+       kgateway (transformations/templating-language → transformations/simple/…).
+
+       CALL THROUGH partialCached, with the site and resolve-link.html's own
+       $baseURLPath as the context and the language prefix as the variant:
+         partialCached "utils/alias-map.html" (dict "site" .Site "baseURLPath" $baseURLPath) .Site.LanguagePrefix
+       The baseURL path is passed in, not re-derived here, because
+       resolve-link.html splits baseURL in exactly one place so the halves
+       cannot drift (see the comment above $baseURLSplit there). The cache key
+       is the variant only, which is safe because $baseURLPath is a function of
+       the site's baseURL.
+
+       It walks site.Pages twice (pages first, then aliases, so an alias can be
+       checked against every real page), once per site and language per build,
+       then each link pays a map lookup. Uncached it would be a full walk per
+       link, which on the hub is millions of iterations.
+
+       KEYS are URL paths in RelPermalink form (they include the baseURL path
+       and the language prefix) with no trailing slash, so resolve-link.html can
+       look up its own assembled path directly. Aliases are normalized the way
+       Hugo publishes them (checked against Hugo 0.160.1 output):
+         - absolute ("/latest/old/"): relative to the site root, which is the
+           baseURL path, plus the language prefix on a non-default language.
+           A ja page with alias "/old/" is published at /<base>/ja/old/, never
+           at /<base>/old/.
+         - relative ("../old/"): resolved against the parent of the page's
+           RelPermalink. A page at /kgateway/2.3.x/a/simple/tl/ with alias
+           "../tl/" claims /kgateway/2.3.x/a/tl. A section page at /x/sec/ with
+           alias "sec-old/" claims /x/sec-old.
+
+       RETURNS a dict:
+         "pages"     key → true, for every real page
+         "aliases"   key → owning page's RelPermalink, for keys exactly one page
+                     claims
+         "ambiguous" key → slice of the RelPermalinks that claim it, for keys
+                     two or more pages claim. Not warned about here:
+                     resolve-link.html warns only when a link actually lands
+                     on one, so a disputed alias that nothing links to costs no
+                     build-log noise (consumers fail CI on any WARN).
+
+       WARNS (warnidf, silence with ignoreLogs) when an alias is the URL of a
+       different real page. Hugo writes the page and the alias stub to the same
+       index.html, and which one is written last varies from build to build
+       (Hugo 0.160.1: 3 of 6 identical builds kept the page, 3 the stub). So
+       the page can vanish behind a redirect on any deploy, whether or not
+       anything links to it. That is a content bug in the site, so this one
+       warns on every build. The resolver leaves links to that path as
+       written.
+
+       LIMITATION: pages with `build.list: never` are not in site.Pages. Their
+       aliases are not indexed, and their own URLs are not in "pages", so if
+       another page claims such a page's URL as an alias, links to it ARE
+       retargeted to the claimer, and no collision warning fires. Hugo writes
+       both to the same file in that case, so the page was already only
+       sometimes reachable. */ -}}
+{{- $site := .site -}}
+{{- $baseURLPath := .baseURLPath -}}
+{{- $lang := $site.LanguagePrefix -}}
+{{- $s := newScratch -}}
+{{- range $site.Pages -}}
+  {{- with .RelPermalink -}}
+    {{- $s.SetInMap "pages" (strings.TrimSuffix "/" .) true -}}
+  {{- end -}}
+{{- end -}}
+{{- $pages := $s.Get "pages" | default dict -}}
+{{- range $site.Pages -}}
+  {{- $rp := .RelPermalink -}}
+  {{- if $rp -}}
+    {{- $self := strings.TrimSuffix "/" $rp -}}
+    {{- range .Aliases -}}
+      {{- $k := "" -}}
+      {{- if hasPrefix . "/" -}}
+        {{- $k = path.Join "/" $baseURLPath $lang . -}}
+      {{- else -}}
+        {{- $k = path.Join (path.Dir $self) . -}}
+      {{- end -}}
+      {{- $k = strings.TrimSuffix "/" $k -}}
+      {{- if and (index $pages $k) (ne $k $self) -}}
+        {{- warnidf "docs-theme-extras-alias-overwrites-page" "docs-theme-extras: %s lists alias %q, which is the URL of the page at %s/. Hugo writes the page and the alias redirect to the same file, and which one survives varies from build to build. Remove the alias or move the page." $rp . $k -}}
+      {{- else -}}
+        {{- $prev := index ($s.Get "aliases" | default dict) $k -}}
+        {{- $claimers := index ($s.Get "ambiguous" | default dict) $k -}}
+        {{- if $claimers -}}
+          {{- if not (in $claimers $rp) -}}
+            {{- $s.SetInMap "ambiguous" $k ($claimers | append $rp) -}}
+          {{- end -}}
+        {{- else if and $prev (ne $prev $rp) -}}
+          {{- $s.SetInMap "ambiguous" $k (slice $prev $rp) -}}
+        {{- else -}}
+          {{- $s.SetInMap "aliases" $k $rp -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- $ambiguous := $s.Get "ambiguous" | default dict -}}
+{{- range $k, $_ := $ambiguous -}}
+  {{- $s.DeleteInMap "aliases" $k -}}
+{{- end -}}
+{{- return dict "pages" $pages "aliases" ($s.Get "aliases" | default dict) "ambiguous" $ambiguous -}}

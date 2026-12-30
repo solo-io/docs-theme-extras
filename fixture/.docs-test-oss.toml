@@ -96,4 +96,8 @@ hugoWarnings = [
   # theme warns on it rather than special-casing its own fixture — see
   # tests/section-nested-versions.spec.ts and the warning block in that partial.
   "params\\.sections \\[alt demo\\] are registered but nest no version tree",
+  # Deliberate alias mistakes in fixture/content/en/test/v2/alias-target.md and
+  # alias-second.md, asserted by tests/link-hextra-shapes.spec.ts.
+  "docs-theme-extras: /test/v2/alias-target/ lists alias \"/v2/alias-second\"",
+  "docs-theme-extras: /test/v2/link-hextra-shapes/ links to /test/v2/alias-old/disputed/",
 ]

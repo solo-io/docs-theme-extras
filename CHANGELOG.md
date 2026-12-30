@@ -25,6 +25,23 @@ deliberately, one PR at a time. Never use floating refs in production hugo confi
 ---
 
 
+## [Unreleased]
+
+Minor: `link` and `link-hextra` links to a moved page's old path point at the page's new URL, and the build can warn about two kinds of alias mistakes. No site needs config or content edits, but rendered links change on any page that links to a path that exists only as an alias, and a site with either alias mistake gets new build warnings.
+
+### Change — `link` and `link-hextra` resolve a moved page's old path through `aliases` (`layouts/_partials/utils/alias-map.html`, `layouts/_partials/utils/resolve-link.html`, `tests/link-hextra-shapes.spec.ts`)
+
+When a site moves a page and keeps the old path in the page's `aliases`, Hugo publishes the old path as a redirect page with no heading IDs. A link to `old/path#anchor` loses its anchor in the browser, and the link checker reports the fragment as missing. Rebased OSS content hits this most, because the OSS source still links by the old path. For example, the "Create a harness" link on [kagent declarative agents](https://docs.solo.io/kagent/latest/features/agents/declarative-agents/) points at `tutorials/build-and-configure/your-first-agent#...`. Now, when a link's path is not a real page and exactly one page lists it in `aliases`, the link points at that page, and the query and fragment are kept. The path of a real page is never changed. Only the `link` and `link-hextra` shortcodes get this behavior; plain Markdown links still go to the redirect page.
+
+Two alias mistakes now warn, and each warning has an ID for `ignoreLogs`:
+
+- `docs-theme-extras-alias-overwrites-page`, on every build: a page lists another real page's URL as an alias. Hugo writes the page and the redirect to the same file, and which one survives varies from build to build, so the page can turn into a redirect on any deploy.
+- `docs-theme-extras-alias-ambiguous`, only when a link lands on it: two or more pages list the same alias. The link is left unchanged.
+
+To find old-path links to fix at their source, set `params.themeExtras.warnAliasLinks = true`. Each changed link then logs a `docs-theme-extras-alias-link` warning. The setting is off by default.
+
+Known limits: pages with `build.list: never` are not indexed, matching is case-sensitive, and no translated build has been tested beyond the language-prefix rule in `alias-map.html`. Verified with new fixture cases (absolute, relative, section-page, and query-plus-fragment aliases, a path that is neither, a real page that another page claims, and a disputed alias) and assertions on both warnings and the opt-in report. An earlier version of this change was also checked on docs hub builds: the 9 kagent anchor warnings and the kgateway 2.2.x to 2.5.x `#custom-inja-functions` warnings resolved to the moved pages, with no measurable change in build time.
+
 ## [0.9.2] — 2026-12-18
 
 Patch: version gates match the page's own version exactly. No site needs config or content edits. Pages render the same on every current consumer, and kagent can drop its local copy of `version.html` after it bumps to this release.

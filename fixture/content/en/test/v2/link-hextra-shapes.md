@@ -57,3 +57,38 @@ not a page. Nothing warns, so this fails silently:
 A doubled slash IS collapsed, so that one is harmless:
 
 - [SHAPE_DOUBLE_SLASH]({{< link-hextra path="//everything//" version="v2" >}})
+
+## Old paths that are aliases of a moved page
+
+A path that names no real page, but that a page claims in its `aliases:` front
+matter, is retargeted to that page. The fragment and query are kept. The target
+is `alias-target.md`.
+
+Absolute alias, with a fragment:
+
+- [SHAPE_ALIAS_ABS]({{< link-hextra path="/alias-old/moved-abs#an-anchor" version="v2" >}})
+
+Relative alias (`alias-old-rel/`, a sibling of the moved page), with a trailing slash and a fragment:
+
+- [SHAPE_ALIAS_REL]({{< link-hextra path="alias-old-rel/#an-anchor" version="v2" >}})
+
+Through the `link` shortcode, with a query and a fragment:
+
+- [SHAPE_ALIAS_QUERY]({{< link path="/alias-old/moved-abs/?x=1#an-anchor" version="v2" >}})
+
+Relative alias on a section page (`nested/_index.md` claims `nested-old/`):
+
+- [SHAPE_ALIAS_SECTION]({{< link-hextra path="nested-old/#an-anchor" version="v2" >}})
+
+An old path that names no page and no alias is left as written:
+
+- [SHAPE_ALIAS_NONE]({{< link-hextra path="/alias-old/nothing-here/#an-anchor" version="v2" >}})
+
+A real page's path is never retargeted, even though `alias-target.md` also
+claims it as an alias:
+
+- [SHAPE_ALIAS_REAL]({{< link-hextra path="/alias-second/#an-anchor" version="v2" >}})
+
+An alias that two pages claim is left as written, and the build warns:
+
+- [SHAPE_ALIAS_DISPUTED]({{< link-hextra path="/alias-old/disputed/#an-anchor" version="v2" >}})
